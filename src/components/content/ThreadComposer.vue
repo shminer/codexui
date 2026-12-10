@@ -220,7 +220,6 @@
             </div>
             <div class="thread-composer-attach-separator" />
             <button
-              v-if="isFastModeSupported"
               class="thread-composer-attach-setting"
               type="button"
               role="switch"
@@ -398,7 +397,7 @@
             class="thread-composer-control"
             :model-value="selectedModel"
             :options="modelOptions"
-            :selected-prefix-icon="showFastModeModelIcon ? IconTablerBolt : null"
+            :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
             :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
             open-direction="up"
             :disabled="isComposerConfigDisabled"
@@ -813,10 +812,6 @@ const standaloneFileAttachments = computed(() => {
 })
 const isInteractionDisabled = computed(() => props.disabled || !props.activeThreadId)
 const isComposerConfigDisabled = computed(() => props.disabled || !props.activeThreadId)
-const isFastModeSupported = computed(() => /^gpt-5\.(?:4|5)(?:$|-)/.test(props.selectedModel.trim()))
-const showFastModeModelIcon = computed(() =>
-  props.selectedSpeedMode === 'fast' && isFastModeSupported.value,
-)
 const isSpeedToggleDisabled = computed(() =>
   isInteractionDisabled.value || props.isUpdatingSpeedMode === true,
 )
@@ -825,8 +820,8 @@ const speedModeDescription = computed(() => {
     return t('Saving speed setting...')
   }
   return props.selectedSpeedMode === 'fast'
-    ? t('About 1.5x faster, with credits used at 2x')
-    : t('Default speed with normal credit usage')
+    ? t('May generate faster. Credit usage varies by model.')
+    : t('Default generation speed')
 })
 const goalAvailable = computed(() => (
   props.allowGoal !== false && Boolean(props.activeThreadId.trim()) && props.activeThreadId !== '__new-thread__'
