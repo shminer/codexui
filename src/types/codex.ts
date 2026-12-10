@@ -10,6 +10,18 @@ export function isReasoningEffort(value: unknown): value is ReasoningEffort {
   return typeof value === 'string' && REASONING_EFFORTS.includes(value as ReasoningEffort)
 }
 export type SpeedMode = 'standard' | 'fast'
+
+export function readCodexSpeedMode(value: unknown): SpeedMode | undefined {
+  const tier = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (tier === 'priority' || tier === 'fast') return 'fast'
+  if (tier === 'default') return 'standard'
+  return undefined
+}
+
+export function codexServiceTier(mode: SpeedMode): 'priority' | 'default' {
+  return mode === 'fast' ? 'priority' : 'default'
+}
+
 export type CollaborationModeKind = 'default' | 'plan'
 export type ThreadGoalStatus = 'active' | 'paused' | 'blocked' | 'usageLimited' | 'budgetLimited' | 'complete'
 

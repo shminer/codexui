@@ -2107,6 +2107,7 @@ describe('turn completion lifecycle', () => {
       undefined,
       [],
       'default',
+      undefined,
     )
     resolveFallbackStart?.('turn-fallback')
     await fallbackStartSettled
@@ -2464,7 +2465,7 @@ describe('side conversation lifecycle', () => {
     await state.sendSideConversationMessage('change direction', [], [{ name: 'review', path: '/skills/review' }], 'steer')
     expect(gatewayMocks.startThreadTurn).toHaveBeenLastCalledWith(
       'side-thread-default', 'change direction', [], 'gpt-5.5', 'high',
-      [{ name: 'review', path: '/skills/review' }], [], 'default',
+      [{ name: 'review', path: '/skills/review' }], [], 'default', undefined,
     )
     expect(state.sideConversationMessages.value.at(-1)).toEqual(expect.objectContaining({
       text: 'change direction', messageType: 'userMessage.optimistic.steer',
@@ -2748,6 +2749,7 @@ describe('side conversation lifecycle', () => {
       undefined,
       [],
       'default',
+      undefined,
     )
   })
 
@@ -4055,6 +4057,7 @@ describe('provider model selection', () => {
     await state.refreshAll({ includeSelectedThreadMessages: false, awaitAncillaryRefreshes: true })
 
     expect(state.selectedReasoningEffort.value).toBe('high')
+    await state.updateSelectedSpeedMode('fast')
     await state.sendMessageToSelectedThread('question')
     expect(gatewayMocks.startThreadTurn).toHaveBeenLastCalledWith(
       'existing-thread',
@@ -4065,6 +4068,7 @@ describe('provider model selection', () => {
       undefined,
       [],
       'default',
+      'fast',
     )
   })
 
@@ -4385,6 +4389,7 @@ describe('provider model selection', () => {
       undefined,
       [],
       'default',
+      'standard',
     )
     expect(state.readModelIdForThread('codex-thread')).toBe('gpt-5.5')
     expect(state.messages.value.some((message) => (
@@ -4828,6 +4833,7 @@ describe('side memory event races', () => {
     await save
     await flushMicrotasks()
     expect(gatewayMocks.startThreadTurn.mock.calls.map((call) => call[1])).toEqual(['first', 'next'])
+    expect(gatewayMocks.startThreadTurn.mock.lastCall?.[8]).toBe('fast')
     expect(state.sideConversationQueuedMessages.value).toEqual([])
   })
 

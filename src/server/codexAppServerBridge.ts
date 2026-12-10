@@ -53,7 +53,7 @@ import {
   resolveCodexCommandResolution,
   resolveRipgrepCommand,
 } from '../commandResolution.js'
-import { isReasoningEffort, type CollaborationModeKind, type ReasoningEffort } from '../types/codex.js'
+import { codexServiceTier, isReasoningEffort, readCodexSpeedMode, type CollaborationModeKind, type ReasoningEffort } from '../types/codex.js'
 import { isAbsoluteLikePath } from '../pathUtils.js'
 import {
   PERMISSIVE_SECURITY_POLICY,
@@ -7362,21 +7362,13 @@ export class BackendQueueProcessor {
     })
   }
 
-  private async resolveCollaborationModeSettings(mode: CollaborationModeKind, resumed: Record<string, unknown> | null): Promise<ResolvedCollaborationModeSettings> {
+  private async resolveCollaborationModeSettings(mode: CollaborationModeKind, resumed: Record<string, unknown> | null, currentConfig: Record<string, unknown> | null): Promise<ResolvedCollaborationModeSettings> {
     // Resume reports the target thread's current settings. Global defaults are
     // only a compatibility fallback for older runtimes without these fields.
     const threadModel = readNonEmptyString(resumed?.model)
     if (threadModel) {
       return { model: threadModel, reasoningEffort: normalizeCollaborationModeReasoningEffort(normalizeReasoningEffort(resumed?.reasoningEffort)) }
     }
-    let currentConfig: Record<string, unknown> | null = null
-    try {
-      const configPayload = asRecord(await this.appServer.rpc('config/read', {}))
-      currentConfig = asRecord(configPayload?.config)
-    } catch {
-      currentConfig = null
-    }
-
     const configuredModel = readNonEmptyString(currentConfig?.model)
     if (configuredModel) {
       return {
@@ -7405,7 +7397,7 @@ export class BackendQueueProcessor {
     throw new Error(`${mode === 'plan' ? 'Plan' : 'Default'} mode requires an available model.`)
   }
 
-  private async buildQueuedTurnParams(turn: BackendQueuedTurn, resumed: Record<string, unknown> | null): Promise<Record<string, unknown>> {
+  private async buildQueuedTurnParams(turn: BackendQueuedTurn, resumed: Record<string, unknown> | null, currentConfig: Record<string, unknown> | null): Promise<Record<string, unknown>> {
     const localImageAttachments: StoredQueuedMessage['fileAttachments'] = []
     for (const imageUrl of turn.message.imageUrls) {
       const localImagePath = extractLocalImagePathFromUrl(imageUrl.trim())
@@ -7445,12 +7437,14 @@ export class BackendQueueProcessor {
       threadId: turn.threadId,
       input,
     }
+    const speedMode = readCodexSpeedMode(currentConfig?.service_tier)
+    if (speedMode) params.serviceTierForTurn = codexServiceTier(speedMode)
     if (dedupedFileAttachments.length > 0) {
       params.attachments = dedupedFileAttachments.map((f) => ({ label: f.label, path: f.path, fsPath: f.fsPath }))
     }
 
     try {
-      const settings = await this.resolveCollaborationModeSettings(turn.message.collaborationMode, resumed)
+      const settings = await this.resolveCollaborationModeSettings(turn.message.collaborationMode, resumed, currentConfig)
       params.collaborationMode = {
         mode: turn.message.collaborationMode,
         settings: {
@@ -7469,7 +7463,9 @@ export class BackendQueueProcessor {
   private async startQueuedTurn(turn: BackendQueuedTurn, scope: QueueDrainScope): Promise<void> {
     const resumed = asRecord(await this.appServer.rpc('thread/resume', { threadId: turn.threadId, excludeTurns: true }))
     if (this.disposed || scope.deleted) throw new Error('Queued turn was cancelled')
-    const params = await this.buildQueuedTurnParams(turn, resumed)
+    const config = asRecord(await this.appServer.rpc('config/read', {}).catch(() => null))
+    if (this.disposed || scope.deleted) throw new Error('Queued turn was cancelled')
+    const params = await this.buildQueuedTurnParams(turn, resumed, asRecord(config?.config))
     if (this.disposed || scope.deleted) throw new Error('Queued turn was cancelled')
     await this.appServer.rpc('turn/start', params)
   }

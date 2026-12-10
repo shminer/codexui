@@ -62,7 +62,7 @@ import type {
   UiThreadAutomation,
   UiThreadAutomationStatus,
 } from '../types/codex'
-import { isReasoningEffort } from '../types/codex'
+import { codexServiceTier, isReasoningEffort, readCodexSpeedMode } from '../types/codex'
 import { normalizePathForUi, normalizeSkillMarkdownPath } from '../pathUtils.js'
 import { limitThreadCommandOutputs, MAX_COMMAND_OUTPUT_CHARS } from '../commandOutput'
 
@@ -78,7 +78,7 @@ type CurrentModelConfig = {
   providerId: string
   upstreamCatalogProviderIds: string[]
   reasoningEffort: ReasoningEffort | ''
-  speedMode: SpeedMode
+  speedMode: SpeedMode | undefined
   developerInstructions: string
 }
 
@@ -813,12 +813,6 @@ async function enrichThreadMessagesWithFallback(threadId: string, messages: UiMe
 
 function normalizeReasoningEffort(value: unknown): ReasoningEffort | '' {
   return isReasoningEffort(value) ? value : ''
-}
-
-function normalizeSpeedMode(value: unknown): SpeedMode {
-  return typeof value === 'string' && value.trim().toLowerCase() === 'fast'
-    ? 'fast'
-    : 'standard'
 }
 
 const INITIAL_THREAD_LIST_LIMIT = 50
@@ -2219,6 +2213,7 @@ export async function startThreadTurn(
   skills?: Array<{ name: string; path: string }>,
   fileAttachments: FileAttachmentParam[] = [],
   collaborationMode?: CollaborationModeKind,
+  speedMode?: SpeedMode,
 ): Promise<string> {
   try {
     const normalizedModel = model?.trim() ?? ''
@@ -2264,6 +2259,7 @@ export async function startThreadTurn(
       threadId,
       input,
     }
+    if (speedMode) params.serviceTierForTurn = codexServiceTier(speedMode)
     if (attachments.length > 0) params.attachments = attachments
     if (normalizedModel) {
       params.model = normalizedModel
@@ -2309,7 +2305,6 @@ export async function setDefaultModel(model: string): Promise<void> {
 }
 
 export async function setCodexSpeedMode(mode: SpeedMode): Promise<void> {
-  const normalizedMode: SpeedMode = mode === 'fast' ? 'fast' : 'standard'
   await callRpc('config/batchWrite', {
     edits: [
       {
@@ -2319,8 +2314,8 @@ export async function setCodexSpeedMode(mode: SpeedMode): Promise<void> {
       },
       {
         keyPath: 'service_tier',
-        value: normalizedMode === 'fast' ? 'fast' : null,
-        mergeStrategy: normalizedMode === 'fast' ? 'upsert' : 'replace',
+        value: codexServiceTier(mode),
+        mergeStrategy: 'upsert',
       },
     ],
     filePath: null,
@@ -2491,7 +2486,7 @@ export async function getCurrentModelConfig(): Promise<CurrentModelConfig> {
     .filter(([, provider]) => asRecord(provider)?.requires_openai_auth === true)
     .map(([id]) => id)
   const reasoningEffort = normalizeReasoningEffort(payload.config.model_reasoning_effort)
-  const speedMode = normalizeSpeedMode(payload.config.service_tier)
+  const speedMode = readCodexSpeedMode(payload.config.service_tier)
   const developerInstructions = typeof payload.config.developer_instructions === 'string'
     ? payload.config.developer_instructions
     : ''

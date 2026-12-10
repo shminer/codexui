@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getManualModelIds, saveManualModelId, getMethodCatalog, supportsThreadRollback, rollbackThread, rollbackThreadAndFiles, clearThreadGoal, discardSideConversationThreadInBackground, discardSideConversationThreadOnPageHide, forkThread, getAvailableModelIds, getCurrentModelConfig, getSkillsList, getThreadDetail, getThreadGoal, getThreadTitleCache, listDirectoryComposioConnectors, resumeThread, setThreadGoal, startSideConversation, startThreadTurn } from './codexGateway'
+import { getManualModelIds, saveManualModelId, getMethodCatalog, supportsThreadRollback, rollbackThread, rollbackThreadAndFiles, clearThreadGoal, discardSideConversationThreadInBackground, discardSideConversationThreadOnPageHide, forkThread, getAvailableModelIds, getCurrentModelConfig, getSkillsList, getThreadDetail, getThreadGoal, getThreadTitleCache, listDirectoryComposioConnectors, resumeThread, setCodexSpeedMode, setThreadGoal, startSideConversation, startThreadTurn } from './codexGateway'
 
 describe('thread title cache request failures', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -285,6 +285,7 @@ describe('startThreadTurn collaboration mode payloads', () => {
 
     expect(requests).toHaveLength(2)
     expect(requests[0].method).toBe('turn/start')
+    expect(requests[0].params).not.toHaveProperty('serviceTierForTurn')
     expect(requests[0].params.collaborationMode).toEqual({
       mode: 'plan',
       settings: {
@@ -302,6 +303,17 @@ describe('startThreadTurn collaboration mode payloads', () => {
         developer_instructions: null,
       },
     })
+  })
+
+  it.each([['fast', 'priority'], ['standard', 'default']] as const)('saves %s and applies it to the next turn of the same thread', async (mode, tier) => {
+    const { requests } = mockRpcFetch()
+
+    await setCodexSpeedMode(mode)
+    await startThreadTurn('existing-thread', 'continue', [], 'gpt-6.2-sol', 'medium', undefined, [], 'default', mode)
+
+    expect(requests.map(({ method }) => method)).toEqual(['config/batchWrite', 'turn/start'])
+    expect(requests[0].params.edits).toContainEqual({ keyPath: 'service_tier', value: tier, mergeStrategy: 'upsert' })
+    expect(requests[1].params).toMatchObject({ threadId: 'existing-thread', serviceTierForTurn: tier })
   })
 })
 
@@ -691,7 +703,7 @@ describe('getCurrentModelConfig', () => {
       providerId: 'codex_local_access',
       upstreamCatalogProviderIds: ['codex_local_access'],
       reasoningEffort: '',
-      speedMode: 'standard',
+      speedMode: undefined,
       developerInstructions: '',
     })
   })
@@ -713,6 +725,17 @@ describe('getCurrentModelConfig', () => {
       model: 'gpt-5.6',
       reasoningEffort,
     })
+  })
+
+  it.each([
+    ['priority', 'fast'],
+    ['fast', 'fast'],
+    ['default', 'standard'],
+    ['flex', undefined],
+  ])('reads %s as the configured speed mode %s', async (serviceTier, speedMode) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ result: { config: { service_tier: serviceTier } } })))
+
+    expect((await getCurrentModelConfig()).speedMode).toBe(speedMode)
   })
 })
 

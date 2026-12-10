@@ -48,14 +48,18 @@ describe('atomic message queue operations', () => {
 })
 
 describe('queued turn settings', () => {
-  it('uses the thread model for a queued turn instead of global defaults', async () => {
+  it.each([
+    ['priority', 'priority'],
+    ['default', 'default'],
+    ['flex', undefined],
+  ])('uses the thread model and reads the current %s tier at dequeue time', async (serviceTier, expectedTier) => {
     await writeFile(join(reviewHome, '.codex-global-state.json'), JSON.stringify({
       'thread-queue-state': { main: [{ id: 'queued', text: 'continue', imageUrls: [], skills: [], fileAttachments: [], collaborationMode: 'default' }] },
     }))
     const rpc = vi.fn(async (method: string, _params?: any) => {
       if (method === 'thread/read') return { thread: { status: { type: 'idle' }, turns: [] } }
       if (method === 'thread/resume') return { model: 'thread-model', reasoningEffort: 'high' }
-      if (method === 'config/read') return { config: { model: 'global-model', model_reasoning_effort: 'medium' } }
+      if (method === 'config/read') return { config: { model: 'global-model', model_reasoning_effort: 'medium', service_tier: serviceTier } }
       return {}
     })
     processor = new BackendQueueProcessor({ rpc, onNotification: () => () => {}, onThreadDeleted: () => () => {} } as any)
@@ -64,7 +68,8 @@ describe('queued turn settings', () => {
     expect(rpc).toHaveBeenCalledWith('thread/resume', { threadId: 'main', excludeTurns: true })
     expect(start?.[1].collaborationMode.settings.model).toBe('thread-model')
     expect(start?.[1].collaborationMode.settings.reasoning_effort).toBe('high')
-    expect(rpc.mock.calls.some(([method]) => method === 'config/read')).toBe(false)
+    expect(start?.[1].serviceTierForTurn).toBe(expectedTier)
+    expect(rpc.mock.calls.filter(([method]) => method === 'config/read')).toHaveLength(1)
   })
 })
 
@@ -174,7 +179,7 @@ describe('deleted thread queues', () => {
     expect((queue as any).queueDrainTimersByThreadId.has('deleted')).toBe(false)
   })
 
-  it.each(['thread/read', 'thread/resume', 'turn/start'])('cancels a drain waiting on %s without restoring or sending deleted drafts', async (pendingMethod) => {
+  it.each(['thread/read', 'thread/resume', 'config/read', 'turn/start'])('cancels a drain waiting on %s without restoring or sending deleted drafts', async (pendingMethod) => {
     await seedQueues()
     const { server, queue, call } = setupServer()
     let finish!: (value: unknown) => void

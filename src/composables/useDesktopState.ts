@@ -1830,7 +1830,9 @@ export function useDesktopState() {
   const selectedReasoningEffort = ref<ReasoningEffort | ''>(
     readSelectedReasoningEffort(selectedReasoningEffortByContext.value, selectedThreadId.value) || 'medium',
   )
-  const selectedSpeedMode = ref<SpeedMode>('standard')
+  const configuredSpeedMode = ref<SpeedMode>()
+  const selectedSpeedMode = computed(() => configuredSpeedMode.value ?? 'standard')
+  let speedModeSaveRevision = 0
   const activeProviderId = ref('')
   const activeRuntimeProviderId = ref('')
   let modelPreferencesRequestEpoch = 0
@@ -3091,6 +3093,7 @@ export function useDesktopState() {
         pending.skills.length > 0 ? pending.skills : undefined,
         pending.fileAttachments,
         pending.collaborationMode,
+        configuredSpeedMode.value,
       )
       if (fallbackTurnId) {
         rememberObservedTurnStart(threadId, fallbackTurnId)
@@ -3153,17 +3156,19 @@ export function useDesktopState() {
       return
     }
 
-    const previousMode = selectedSpeedMode.value
-    selectedSpeedMode.value = nextMode
+    const previousMode = configuredSpeedMode.value
+    speedModeSaveRevision += 1
+    configuredSpeedMode.value = nextMode
     isUpdatingSpeedMode.value = true
     error.value = ''
 
     try {
       await setCodexSpeedMode(nextMode)
     } catch (unknownError) {
-      selectedSpeedMode.value = previousMode
+      configuredSpeedMode.value = previousMode
       error.value = unknownError instanceof Error ? unknownError.message : 'Failed to update Fast mode'
     } finally {
+      speedModeSaveRevision += 1
       isUpdatingSpeedMode.value = false
       if (sideConversationQueueWaitingForSpeed) startNextSideConversationQueuedMessage()
     }
@@ -3279,6 +3284,7 @@ export function useDesktopState() {
   async function refreshModelPreferences(options?: { providerChanged?: boolean; includeProviderModels?: boolean }): Promise<void> {
     const manualRefresh = refreshManualModels()
     const requestEpoch = ++modelPreferencesRequestEpoch
+    const speedModeRevision = speedModeSaveRevision
     modelCatalogProviderId = ''
     const accountId = activeAccountStorageId.value
     const targetThreadId = selectedThreadId.value
@@ -3293,6 +3299,9 @@ export function useDesktopState() {
     try {
       const currentConfig = await getCurrentModelConfig()
       if (!isCurrentRequest()) return
+      if (speedModeRevision === speedModeSaveRevision && !isUpdatingSpeedMode.value) {
+        configuredSpeedMode.value = currentConfig.speedMode
+      }
       const normalizedConfiguredModelId = currentConfig.model.trim()
       activeRuntimeProviderId.value = currentConfig.providerId.trim()
       const normalizedProviderId = normalizeProviderContextId(currentConfig.providerId)
@@ -3389,7 +3398,6 @@ export function useDesktopState() {
         selectedReasoningEffort.value = selectedEffort
         ensureAvailableReasoningEffort(selectedModel, selectedEffort)
       }
-      selectedSpeedMode.value = currentConfig.speedMode
     } catch (unknownError) {
       if (!isCurrentRequest()) return
       if (targetProviderId !== undefined) {
@@ -7613,6 +7621,7 @@ export function useDesktopState() {
       skills.length > 0 ? skills : undefined,
       fileAttachments,
       collaborationMode,
+      configuredSpeedMode.value,
     )
     sideConversationTurnStartPromise = turnStartPromise
     sideConversationPendingTurnStarts.add(turnStartPromise)
@@ -8025,6 +8034,7 @@ export function useDesktopState() {
           skills.length > 0 ? skills : undefined,
           fileAttachments,
           collaborationMode,
+          configuredSpeedMode.value,
         )
       } catch (unknownError) {
         if (modelId && modelId !== MODEL_FALLBACK_ID && isUnsupportedChatGptModelError(unknownError)) {
@@ -8047,6 +8057,7 @@ export function useDesktopState() {
             skills.length > 0 ? skills : undefined,
             fileAttachments,
             collaborationMode,
+            configuredSpeedMode.value,
           )
         } else {
           throw unknownError
