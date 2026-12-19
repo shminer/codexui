@@ -2259,7 +2259,7 @@ export async function startThreadTurn(
       threadId,
       input,
     }
-    if (speedMode) params.serviceTierForTurn = codexServiceTier(speedMode)
+    if (speedMode) params.serviceTier = codexServiceTier(speedMode)
     if (attachments.length > 0) params.attachments = attachments
     if (normalizedModel) {
       params.model = normalizedModel

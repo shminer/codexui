@@ -7437,8 +7437,8 @@ export class BackendQueueProcessor {
       threadId: turn.threadId,
       input,
     }
-    const speedMode = readCodexSpeedMode(currentConfig?.service_tier)
-    if (speedMode) params.serviceTierForTurn = codexServiceTier(speedMode)
+    const speedMode = currentConfig && readCodexSpeedMode(currentConfig.service_tier)
+    if (speedMode) params.serviceTier = codexServiceTier(speedMode)
     if (dedupedFileAttachments.length > 0) {
       params.attachments = dedupedFileAttachments.map((f) => ({ label: f.label, path: f.path, fsPath: f.fsPath }))
     }

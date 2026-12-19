@@ -23,12 +23,16 @@ Plan mode is scoped to the current chat. The Fast mode switch is visible in the 
 10. Open an existing chat using a model that supports Fast. With the browser network inspector open, turn Fast on and send a new message. Inspect the `turn/start` RPC body, wait for the turn to finish, then turn Fast off and send another message in the same chat.
 11. While a turn is running, queue a message in the main chat. Toggle Fast before the active turn finishes, then check the Codex turn log when the queued message starts.
 12. Set `service_tier = "priority"` in the local Codex config and reload the page. Repeat with `service_tier = "fast"`.
+13. Start a Fast turn. While it runs, disable Fast and send a steer. After completion, send a new message. Repeat from Standard to Fast in the main and side chats.
+14. Remove the top-level `service_tier`, reload, and send a message in a chat previously set to Fast.
 
 #### Expected Results
 - Enabling Plan mode in one existing thread does not enable it in other existing threads.
 - A new-chat Plan mode selection applies to the created chat but does not persist as the default for later new chats.
 - The Fast mode switch is visible above Plan mode for either selected model. The setting survives reload, and the lightning icon follows the switch state.
-- In the same existing chat, the first new turn sends `serviceTierForTurn: "priority"` and the next sends `serviceTierForTurn: "default"`. The queued turn uses the speed selected when it starts.
+- In the same existing chat, the first new turn sends `serviceTier: "priority"` and the next sends `serviceTier: "default"`. The queued turn uses the speed selected when it starts. All three omit `serviceTierForTurn`.
+- A steer sends the new `serviceTier` and keeps the active turn ID and speed. The next turn uses the new speed.
+- With no configured tier, the switch is off and the request sends `serviceTier: "default"` even in the previously Fast chat.
 - Both `priority` and `fast` show the switch as enabled after reloading.
 - Composer controls and menus remain readable in light and dark themes.
 

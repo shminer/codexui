@@ -285,7 +285,7 @@ describe('startThreadTurn collaboration mode payloads', () => {
 
     expect(requests).toHaveLength(2)
     expect(requests[0].method).toBe('turn/start')
-    expect(requests[0].params).not.toHaveProperty('serviceTierForTurn')
+    expect(requests[0].params).not.toHaveProperty('serviceTier')
     expect(requests[0].params.collaborationMode).toEqual({
       mode: 'plan',
       settings: {
@@ -313,7 +313,8 @@ describe('startThreadTurn collaboration mode payloads', () => {
 
     expect(requests.map(({ method }) => method)).toEqual(['config/batchWrite', 'turn/start'])
     expect(requests[0].params.edits).toContainEqual({ keyPath: 'service_tier', value: tier, mergeStrategy: 'upsert' })
-    expect(requests[1].params).toMatchObject({ threadId: 'existing-thread', serviceTierForTurn: tier })
+    expect(requests[1].params).toMatchObject({ threadId: 'existing-thread', serviceTier: tier })
+    expect(requests[1].params).not.toHaveProperty('serviceTierForTurn')
   })
 })
 
@@ -703,7 +704,7 @@ describe('getCurrentModelConfig', () => {
       providerId: 'codex_local_access',
       upstreamCatalogProviderIds: ['codex_local_access'],
       reasoningEffort: '',
-      speedMode: undefined,
+      speedMode: 'standard',
       developerInstructions: '',
     })
   })
@@ -731,6 +732,7 @@ describe('getCurrentModelConfig', () => {
     ['priority', 'fast'],
     ['fast', 'fast'],
     ['default', 'standard'],
+    [null, 'standard'],
     ['flex', undefined],
   ])('reads %s as the configured speed mode %s', async (serviceTier, speedMode) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ result: { config: { service_tier: serviceTier } } })))

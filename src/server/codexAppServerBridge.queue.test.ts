@@ -51,6 +51,7 @@ describe('queued turn settings', () => {
   it.each([
     ['priority', 'priority'],
     ['default', 'default'],
+    [undefined, 'default'],
     ['flex', undefined],
   ])('uses the thread model and reads the current %s tier at dequeue time', async (serviceTier, expectedTier) => {
     await writeFile(join(reviewHome, '.codex-global-state.json'), JSON.stringify({
@@ -68,7 +69,8 @@ describe('queued turn settings', () => {
     expect(rpc).toHaveBeenCalledWith('thread/resume', { threadId: 'main', excludeTurns: true })
     expect(start?.[1].collaborationMode.settings.model).toBe('thread-model')
     expect(start?.[1].collaborationMode.settings.reasoning_effort).toBe('high')
-    expect(start?.[1].serviceTierForTurn).toBe(expectedTier)
+    expect(start?.[1].serviceTier).toBe(expectedTier)
+    expect(start?.[1]).not.toHaveProperty('serviceTierForTurn')
     expect(rpc.mock.calls.filter(([method]) => method === 'config/read')).toHaveLength(1)
   })
 })
