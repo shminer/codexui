@@ -2154,6 +2154,7 @@ function fileNameFromPath(pathValue: string): string {
 
 async function resolveCollaborationModeSettings(
   mode: CollaborationModeKind,
+  currentConfig: CurrentModelConfig | null,
   model?: string,
   effort?: ReasoningEffort,
 ): Promise<ResolvedCollaborationModeSettings> {
@@ -2167,13 +2168,7 @@ async function resolveCollaborationModeSettings(
     }
   }
 
-  let currentConfig: CurrentModelConfig | null = null
-  try {
-    currentConfig = await getCurrentModelConfig()
-  } catch {
-    currentConfig = null
-  }
-
+  currentConfig ??= await (pendingModelConfig ?? getCurrentModelConfig()).catch(() => null)
   const configuredModel = currentConfig?.model.trim() ?? ''
   if (configuredModel) {
     return {
@@ -2259,7 +2254,9 @@ export async function startThreadTurn(
       threadId,
       input,
     }
-    if (speedMode) params.serviceTier = codexServiceTier(speedMode)
+    const currentConfig = speedMode ? null : await (pendingModelConfig ?? getCurrentModelConfig())
+    const turnSpeed = speedMode ?? currentConfig?.speedMode
+    if (turnSpeed) params.serviceTier = codexServiceTier(turnSpeed)
     if (attachments.length > 0) params.attachments = attachments
     if (normalizedModel) {
       params.model = normalizedModel
@@ -2268,7 +2265,7 @@ export async function startThreadTurn(
       params.effort = effort
     }
     if (collaborationMode) {
-      const collaborationModeSettings = await resolveCollaborationModeSettings(collaborationMode, normalizedModel, effort)
+      const collaborationModeSettings = await resolveCollaborationModeSettings(collaborationMode, currentConfig, normalizedModel, effort)
       params.collaborationMode = {
         mode: collaborationMode,
         settings: {
@@ -2477,8 +2474,19 @@ export async function getAvailableModelIds(options: {
   return ids
 }
 
-export async function getCurrentModelConfig(): Promise<CurrentModelConfig> {
+let pendingModelConfig: Promise<CurrentModelConfig> | undefined
+
+export function getCurrentModelConfig(): Promise<CurrentModelConfig> {
+  const request = readCurrentModelConfig().finally(() => {
+    if (pendingModelConfig === request) pendingModelConfig = undefined
+  })
+  pendingModelConfig = request
+  return request
+}
+
+async function readCurrentModelConfig(): Promise<CurrentModelConfig> {
   const payload = await callRpc<ConfigReadResponse>('config/read', {})
+  if (!asRecord(payload?.config)) throw new Error('Missing Codex configuration')
   const model = payload.config.model ?? ''
   const providerId = typeof payload.config.model_provider === 'string' ? payload.config.model_provider : ''
   const providers = asRecord(payload.config.model_providers)

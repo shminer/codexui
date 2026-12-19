@@ -280,12 +280,12 @@ describe('startThreadTurn collaboration mode payloads', () => {
   it('sends default collaboration mode explicitly after a plan turn', async () => {
     const { requests } = mockRpcFetch()
 
-    await startThreadTurn('thread-1', 'make a plan', [], 'gpt-5.4', 'medium', undefined, [], 'plan')
-    await startThreadTurn('thread-1', 'implement it', [], 'gpt-5.4', 'medium', undefined, [], 'default')
+    await startThreadTurn('thread-1', 'make a plan', [], 'gpt-5.4', 'medium', undefined, [], 'plan', 'standard')
+    await startThreadTurn('thread-1', 'implement it', [], 'gpt-5.4', 'medium', undefined, [], 'default', 'standard')
 
     expect(requests).toHaveLength(2)
     expect(requests[0].method).toBe('turn/start')
-    expect(requests[0].params).not.toHaveProperty('serviceTier')
+    expect(requests[0].params.serviceTier).toBe('default')
     expect(requests[0].params.collaborationMode).toEqual({
       mode: 'plan',
       settings: {
@@ -303,6 +303,33 @@ describe('startThreadTurn collaboration mode payloads', () => {
         developer_instructions: null,
       },
     })
+  })
+
+  it('shares the pending startup config for speed and model before sending', async () => {
+    const requests: Array<{ method: string, params: Record<string, unknown> }> = []
+    vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body))
+      requests.push(request)
+      return Response.json({ result: request.method === 'config/read'
+        ? { config: { model: 'thread-model', service_tier: 'priority' } }
+        : { turn: { id: 'turn-1' } } })
+    }))
+
+    const startup = getCurrentModelConfig()
+    const turn = startThreadTurn('existing-thread', 'continue', [], undefined, undefined, undefined, [], 'default')
+    expect(requests.map(request => request.method)).toEqual(['config/read'])
+    await Promise.all([startup, turn])
+    expect(requests.map(request => request.method)).toEqual(['config/read', 'turn/start'])
+    expect(requests[1].params).toMatchObject({
+      serviceTier: 'priority',
+      collaborationMode: { settings: { model: 'thread-model' } },
+    })
+  })
+
+  it('does not send without a resolved speed when config is missing', async () => {
+    const { requests } = mockRpcFetch()
+    await expect(startThreadTurn('existing-thread', 'continue')).rejects.toThrow('Missing Codex configuration')
+    expect(requests.map(request => request.method)).toEqual(['config/read'])
   })
 
   it.each([['fast', 'priority'], ['standard', 'default']] as const)('saves %s and applies it to the next turn of the same thread', async (mode, tier) => {

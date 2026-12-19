@@ -25,6 +25,8 @@ Plan mode is scoped to the current chat. The Fast mode switch is visible in the 
 12. Set `service_tier = "priority"` in the local Codex config and reload the page. Repeat with `service_tier = "fast"`.
 13. Start a Fast turn. While it runs, disable Fast and send a steer. After completion, send a new message. Repeat from Standard to Fast in the main and side chats.
 14. Remove the top-level `service_tier`, reload, and send a message in a chat previously set to Fast.
+15. Enable Fast and reload. Delay the initial `config/read` response in the network inspector, send a message in an existing chat, then release the response.
+16. In a local test bridge, make the first `config/read` during dequeue fail. Queue a message during an active turn and let the next read succeed with Standard selected.
 
 #### Expected Results
 - Enabling Plan mode in one existing thread does not enable it in other existing threads.
@@ -33,11 +35,14 @@ Plan mode is scoped to the current chat. The Fast mode switch is visible in the 
 - In the same existing chat, the first new turn sends `serviceTier: "priority"` and the next sends `serviceTier: "default"`. The queued turn uses the speed selected when it starts. All three omit `serviceTierForTurn`.
 - A steer sends the new `serviceTier` and keeps the active turn ID and speed. The next turn uses the new speed.
 - With no configured tier, the switch is off and the request sends `serviceTier: "default"` even in the previously Fast chat.
+- The first send waits for the pending read and sends `serviceTier: "priority"` without a second config request for the turn.
+- Failed dequeue reads leave the message at the front of the queue. Recovery sends it once with `serviceTier: "default"`.
 - Both `priority` and `fast` show the switch as enabled after reloading.
 - Composer controls and menus remain readable in light and dark themes.
 
 #### Rollback/Cleanup
 - Turn Plan mode off in any test threads if desired.
+- Remove any network delays and test bridge failure overrides.
 - Restore the original `service_tier` value, or remove the key if it was originally unset.
 
 ---

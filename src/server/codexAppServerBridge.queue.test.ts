@@ -48,6 +48,29 @@ describe('atomic message queue operations', () => {
 })
 
 describe('queued turn settings', () => {
+  it('restores the queued message on config failure and sends it once after recovery', async () => {
+    await mutateThreadQueue('main', { type: 'add', message: { id: 'queued', text: 'continue' } })
+    let failed = true
+    const rpc = vi.fn(async (method: string, _params?: any) => {
+      if (method === 'thread/read') return { thread: { status: { type: 'idle' }, turns: [] } }
+      if (method === 'thread/resume') return { model: 'thread-model' }
+      if (method === 'config/read') {
+        if (failed) throw new Error('config unavailable')
+        return { config: { service_tier: 'default' } }
+      }
+      return {}
+    })
+    processor = new BackendQueueProcessor({ rpc, onNotification: () => () => {}, onThreadDeleted: () => () => {} } as any)
+    vi.spyOn(processor, 'scheduleThreadQueueDrain').mockImplementation(() => {})
+    await processor.processThreadQueue('main')
+    expect(rpc.mock.calls.some(([method]) => method === 'turn/start')).toBe(false)
+    failed = false
+    await processor.processThreadQueue('main')
+    const starts = rpc.mock.calls.filter(([method]) => method === 'turn/start')
+    expect(starts).toHaveLength(1)
+    expect(starts[0][1]).toMatchObject({ serviceTier: 'default', input: [{ text: 'continue' }] })
+  })
+
   it.each([
     ['priority', 'priority'],
     ['default', 'default'],
@@ -193,6 +216,7 @@ describe('deleted thread queues', () => {
       if (method === pendingMethod) { started(); return pending }
       if (method === 'thread/read') return { thread: { status: { type: 'idle' }, turns: [] } }
       if (method === 'thread/resume') return { model: 'thread-model', reasoningEffort: 'high' }
+      if (method === 'config/read') return { config: {} }
       return {}
     })
     const drain = queue.processThreadQueue('deleted')
@@ -223,6 +247,7 @@ describe('deleted thread queues', () => {
     call.mockImplementation(async (method) => {
       if (method === 'thread/read') return { thread: { status: { type: 'idle' }, turns: [] } }
       if (method === 'thread/resume') return { model: 'thread-model' }
+      if (method === 'config/read') return { config: {} }
       if (method === 'turn/start') throw new Error('Temporary failure')
       return {}
     })
