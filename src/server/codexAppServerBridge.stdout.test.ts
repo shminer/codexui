@@ -13,6 +13,7 @@ type ProcessInternals = {
   start(): void
   getCodexCommand(): { command: string }
   buildAppServerConfig(): { args: string[]; env: Record<string, string> }
+  call(method: string, params: unknown): Promise<unknown>
   handleLine(line: string): void
 }
 
@@ -41,6 +42,33 @@ afterEach(() => {
 })
 
 describe('app-server stdout framing', () => {
+  it('delivers a question even when its id matches an outgoing RPC', async () => {
+    const { server, internals, proc } = startMockProcess()
+    const outgoing = internals.call('thread/read', { threadId: 't1' })
+    const { id } = JSON.parse(proc.stdin.read().toString())
+    const question = { id, method: 'item/tool/requestUserInput', params: { threadId: 't1', questions: [] } }
+    internals.handleLine(JSON.stringify(question))
+    internals.handleLine(JSON.stringify({ id, result: { thread: { id: 't1' } } }))
+
+    await expect(outgoing).resolves.toEqual({ thread: { id: 't1' } })
+    expect(server.listPendingServerRequests()).toMatchObject([question])
+  })
+
+  it('clears interrupted questions from the live panel and snapshot without sending a reply', () => {
+    const { server, internals, proc } = startMockProcess()
+    const listener = vi.fn()
+    server.onNotification(listener)
+    internals.handleLine(JSON.stringify({ id: 7, method: 'item/tool/requestUserInput', params: { threadId: 't1' } }))
+    internals.handleLine(JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 't1', requestId: 7 } }))
+
+    expect(server.listPendingServerRequests()).toEqual([])
+    expect(listener).toHaveBeenLastCalledWith({
+      method: 'server/request/resolved',
+      params: expect.objectContaining({ id: 7, threadId: 't1' }),
+    })
+    expect(proc.stdin.read()).toBeNull()
+  })
+
   it('delivers a large fragmented JSON response once and preserves split UTF-8 and CRLF', () => {
     const { proc, internals } = startMockProcess()
     const onLine = vi.spyOn(internals, 'handleLine')

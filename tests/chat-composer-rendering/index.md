@@ -16,6 +16,7 @@ Return to the [manual test index](../../tests.md).
 | [Bold-wrapped Markdown links render without literal markers](bold-wrapped-markdown-links-render-without-literal-markers.md) |
 | [Composer expands long drafts to full screen](composer-expands-long-drafts-to-full-screen.md) |
 | [Composer mode scoping and Fast mode support](composer-mode-scoping-and-fast-mode-support.md) |
+| [普通模式和计划模式下的 Agent 提问](agent-questions.md) |
 | [Native thread Goal management](native-thread-goal-management.md) |
 | [Composer add menu shows cumulative thread Token usage](composer-add-menu-cumulative-token-usage.md) |
 | [Worked separator preserves turn duration](worked-separator-token-throughput.md) |

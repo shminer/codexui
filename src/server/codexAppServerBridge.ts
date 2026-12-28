@@ -6430,7 +6430,8 @@ export class AppServerProcess {
       return
     }
 
-    if (typeof message.id === 'number' && this.pending.has(message.id)) {
+    // Client and server requests have independent JSON-RPC id sequences.
+    if (typeof message.id === 'number' && typeof message.method !== 'string') {
       const pendingRequest = this.pending.get(message.id)
       this.pending.delete(message.id)
 
@@ -6445,6 +6446,13 @@ export class AppServerProcess {
     }
 
     if (typeof message.method === 'string' && typeof message.id !== 'number') {
+      if (message.method === 'serverRequest/resolved') {
+        const requestId = asRecord(message.params)?.requestId
+        if (typeof requestId === 'number' && this.pendingServerRequests.has(requestId)) {
+          this.resolvePendingServerRequest(requestId, null)
+          return
+        }
+      }
       this.emitNotification({
         method: message.method,
         params: message.params ?? null,
@@ -6866,14 +6874,14 @@ export class AppServerProcess {
     })
   }
 
-  private resolvePendingServerRequest(requestId: number, reply: ServerRequestReply): void {
+  private resolvePendingServerRequest(requestId: number, reply: ServerRequestReply | null): void {
     const pendingRequest = this.pendingServerRequests.get(requestId)
     if (!pendingRequest) {
       throw new Error(`No pending server request found for id ${String(requestId)}`)
     }
+    // A turn can be interrupted while its question is still on screen.
+    if (reply) this.sendServerRequestReply(requestId, reply)
     this.pendingServerRequests.delete(requestId)
-
-    this.sendServerRequestReply(requestId, reply)
     const requestParams = asRecord(pendingRequest.params)
     const threadId =
       typeof requestParams?.threadId === 'string' && requestParams.threadId.length > 0
@@ -6885,7 +6893,7 @@ export class AppServerProcess {
         id: requestId,
         method: pendingRequest.method,
         threadId,
-        mode: 'manual',
+        mode: reply ? 'manual' : 'server',
         resolvedAtIso: new Date().toISOString(),
       },
     })

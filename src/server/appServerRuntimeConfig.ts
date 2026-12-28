@@ -75,6 +75,8 @@ export function buildAppServerArgs(): string[] {
     `sandbox_mode="${config.sandboxMode}"`,
     '-c',
     `features.memories=${config.memories ? 'true' : 'false'}`,
+    '-c',
+    'features.default_mode_request_user_input=true',
   ]
 }
 
