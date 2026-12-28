@@ -51,6 +51,7 @@ const ALLOWED_RPC_METHODS = new Set([
   'threadSection/list',
   'turn/interrupt',
   'turn/start',
+  'turn/steer',
 ])
 
 export function isDisabledRoute(_method: string, pathname: string): boolean {

@@ -18,6 +18,7 @@ describe('safe feature gate', () => {
     expect(isAllowedRpcMethod('thread/goal/clear')).toBe(true)
     expect(isAllowedRpcMethod('threadSection/list')).toBe(true)
     expect(isAllowedRpcMethod('turn/start')).toBe(true)
+    expect(isAllowedRpcMethod('turn/steer')).toBe(true)
   })
 
   it('rejects raw or integration RPC methods outside the allowlist', () => {

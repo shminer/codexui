@@ -15,6 +15,7 @@ import { CodexApiError } from '../api/codexErrors'
 import { EPHEMERAL_MESSAGE_CHARS } from './ephemeralMessageWindow'
 
 const gatewayMocks = vi.hoisted(() => ({
+  answerAsyncQuestions: vi.fn(),
   archiveThread: vi.fn(),
   clearThreadGoal: vi.fn(),
   discardSideConversationThreadInBackground: vi.fn(),
@@ -204,6 +205,66 @@ afterEach(() => {
 })
 
 describe('agent questions', () => {
+  it.each([false, true])('answers live async questions once in their original turn (side=%s)', async (side) => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    if (side) await state.openSideConversation('thread-1')
+    const threadId = side ? 'side-thread-default' : 'thread-1'
+    const current = side ? state.sideAsyncQuestion : state.selectedAsyncQuestion
+    const item = {
+      type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Pick a color and add a note',
+      questions: [{ title: 'Color?', options: ['Red', 'Blue'] }, { title: 'Note?' }],
+    }
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'active' } } })
+    const params = { threadId, turnId: 'active', item }
+    emit({ method: 'item/started', params })
+    expect(current.value).toBeUndefined()
+    emit({ method: 'item/completed', params })
+    emit({ method: 'item/completed', params })
+    expect(current.value?.questions).toMatchObject([
+      { question: 'Color?', options: [{ label: 'Red' }, { label: 'Blue' }] },
+      { question: 'Note?', options: [] },
+    ])
+    const result = { answers: { 1: { answers: ['Blue'] }, 2: { answers: ['Keep it light'] } } }
+    await Promise.all([state.submitAsyncQuestion(current.value!, result), state.submitAsyncQuestion(current.value!, result)])
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '1. Blue\n2. Keep it light')
+    expect(gatewayMocks.replyToServerRequest).not.toHaveBeenCalled()
+    expect(current.value).toBeUndefined()
+  })
+
+  it('allows a retry and drops async questions on interruption without steering a later turn', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const threadId = 'thread-1'
+    const item = { type: 'agentMessage', id: 'ask', questions: [{ title: 'Note?' }] }
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'active' } } })
+    emit({ method: 'item/completed', params: { threadId, turnId: 'active', item } })
+    const request = state.selectedAsyncQuestion.value!
+    gatewayMocks.answerAsyncQuestions.mockRejectedValueOnce(new Error('Network unavailable'))
+    const result = { answers: { 1: { answers: ['Note'] } } }
+    await state.submitAsyncQuestion(request, result)
+    expect(state.selectedAsyncQuestion.value).toMatchObject({ failed: true, sending: false })
+    emit({ method: 'turn/completed', params: { threadId, turn: { id: 'active', status: 'interrupted' } } })
+    expect(state.selectedAsyncQuestion.value).toBeUndefined()
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'next' } } })
+    emit({ method: 'item/completed', params: { threadId, turnId: 'active', item } })
+    await state.submitAsyncQuestion(request, result)
+    expect(state.selectedAsyncQuestion.value).toBeUndefined()
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps consecutive prompts separate and dismisses without sending', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const threadId = 'thread-1'
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'active' } } })
+    for (const id of ['first', 'second']) {
+      const item = { type: 'agentMessage', id, questions: [{ title: id }] }
+      emit({ method: 'item/completed', params: { threadId, turnId: 'active', item } })
+    }
+    expect(state.selectedAsyncQuestion.value?.itemId).toBe('first')
+    state.dismissAsyncQuestion(state.selectedAsyncQuestion.value!)
+    expect(state.selectedAsyncQuestion.value?.itemId).toBe('second')
+    expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
+  })
+
   it('routes a question to its thread and sends a single reply for repeated clicks', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     emit({

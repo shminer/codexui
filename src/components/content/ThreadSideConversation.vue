@@ -87,7 +87,9 @@
           @respond-server-request="emit('respond-server-request', $event)"
         />
         <div v-show="!pendingRequests[0]" class="side-conversation-composer">
+          <slot name="question" />
           <ThreadComposer
+            v-show="!$slots.question"
             ref="composerRef"
             :active-thread-id="threadId"
             :owner-document="popupTarget?.ownerDocument"

@@ -1,4 +1,5 @@
 import { computed, reactive, ref } from 'vue'
+import { useAsyncQuestions } from './useAsyncQuestions'
 import {
 
   archiveThread,
@@ -1915,6 +1916,9 @@ export function useDesktopState() {
   const persistedUserMessageByThreadId = ref<Record<string, boolean>>({})
   const pendingServerRequestsByThreadId = ref<Record<string, UiServerRequest[]>>({})
   const replyingServerRequestIds = new Set<number>()
+  const asyncQuestions = useAsyncQuestions()
+  const selectedAsyncQuestion = computed(() => asyncQuestions.current(selectedThreadId.value))
+  const sideAsyncQuestion = computed(() => asyncQuestions.current(sideConversationThreadId.value))
   let pendingServerRequestsRevision = 0
   const pendingTurnRequestByThreadId = ref<Record<string, PendingTurnRequest>>({})
   const codexRateLimit = ref<UiRateLimitSnapshot | null>(null)
@@ -3666,6 +3670,9 @@ export function useDesktopState() {
       }
     }
     pendingServerRequestsByThreadId.value = nextPending
+    for (const id of asyncQuestions.pending.keys()) {
+      if (!activeThreadIds.has(id)) asyncQuestions.pending.delete(id)
+    }
   }
 
   function markThreadAsRead(threadId: string): void {
@@ -3770,7 +3777,10 @@ export function useDesktopState() {
 
   function setThreadInProgress(threadId: string, nextInProgress: boolean): void {
     if (!threadId) return
-    if (!nextInProgress) flushPendingContentDeltas(threadId)
+    if (!nextInProgress) {
+      asyncQuestions.pending.delete(threadId)
+      flushPendingContentDeltas(threadId)
+    }
     const currentValue = inProgressById.value[threadId] === true
     if (currentValue === nextInProgress) return
     if (nextInProgress) {
@@ -5535,6 +5545,13 @@ export function useDesktopState() {
     if (notificationThreadId && (notification.method === 'item/started' || notification.method === 'item/completed')) {
       const params = asRecord(notification.params)
       const item = asRecord(params?.item)
+      if (notification.method === 'item/completed' && item?.type === 'agentMessage' && Array.isArray(item.questions)) {
+        const turnId = readString(params?.turnId)
+        const activeTurnId = activeTurnIdByThreadId.value[notificationThreadId]
+        if (activeTurnId ? activeTurnId === turnId : inProgressById.value[notificationThreadId]) {
+          asyncQuestions.enqueue(notificationThreadId, turnId, readString(item.id), item.questions)
+        }
+      }
       if (item?.type === 'contextCompaction' && typeof item.id === 'string' && !historyWindowThreadIds.has(notificationThreadId)) {
         const previous = persistedMessagesByThreadId.value[notificationThreadId] ?? []
         const marker: UiMessage = {
@@ -5554,6 +5571,9 @@ export function useDesktopState() {
 
     const startedTurn = readTurnStartedInfo(notification)
     if (startedTurn) {
+      if (asyncQuestions.current(startedTurn.threadId)?.turnId !== startedTurn.turnId) {
+        asyncQuestions.pending.delete(startedTurn.threadId)
+      }
       if (isKnownSideConversationThread(startedTurn.threadId)) {
         if (typeof turnIndexByTurnIdByThreadId.value[startedTurn.threadId]?.[startedTurn.turnId] === 'number' && activeTurnIdByThreadId.value[startedTurn.threadId] === startedTurn.turnId) return
         rememberSideConversationTurn(sideConversationTurnIds, startedTurn.turnId)
@@ -7074,6 +7094,7 @@ export function useDesktopState() {
   }
 
   function forgetDeletedThread(threadId: string): void {
+    asyncQuestions.pending.delete(threadId)
     queueMutationRevision += 1
     queuedMessagesByThreadId.value = omitKey(queuedMessagesByThreadId.value, threadId)
     queueProcessingByThreadId.value = omitKey(queueProcessingByThreadId.value, threadId)
@@ -7276,6 +7297,7 @@ export function useDesktopState() {
 
   function clearSideConversationThreadState(threadId: string): void {
     if (!threadId) return
+    asyncQuestions.pending.delete(threadId)
     expandedHistoryThreadIds.delete(threadId)
     changedHistoryThreadIds.delete(threadId)
     readingHistoryThreadIds.delete(threadId)
@@ -8563,6 +8585,7 @@ export function useDesktopState() {
   }
 
   function stopPolling(): void {
+    asyncQuestions.pending.clear()
     flushPendingContentDeltas()
     flushPersistedThreadState()
     if (typeof window !== 'undefined') window.removeEventListener?.('pagehide', flushPersistedThreadState)
@@ -8732,6 +8755,10 @@ export function useDesktopState() {
     selectedThreadTerminalOpen,
     isSelectedThreadInterruptPending,
     selectedThreadServerRequests,
+    selectedAsyncQuestion,
+    sideAsyncQuestion,
+    submitAsyncQuestion: asyncQuestions.submit,
+    dismissAsyncQuestion: asyncQuestions.dismiss,
     selectedThreadSubagents,
     selectedLiveOverlay,
     selectedThreadIsHistoryWindow,

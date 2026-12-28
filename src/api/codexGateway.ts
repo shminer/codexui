@@ -2282,6 +2282,10 @@ export async function startThreadTurn(
   }
 }
 
+export async function answerAsyncQuestions(threadId: string, expectedTurnId: string, text: string): Promise<void> {
+  await callRpc('turn/steer', { threadId, expectedTurnId, input: [{ type: 'text', text }] })
+}
+
 export async function interruptThreadTurn(threadId: string, turnId?: string): Promise<void> {
   const normalizedThreadId = threadId.trim()
   const normalizedTurnId = turnId?.trim() || ''

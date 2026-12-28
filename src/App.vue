@@ -1048,6 +1048,17 @@
                     @delete="removeQueuedMessage"
                     @reorder="onReorderQueuedMessage"
                   />
+                  <ThreadUserInput
+                    v-if="selectedAsyncQuestion"
+                    v-show="!selectedThreadPendingRequest"
+                    :key="`${selectedAsyncQuestion.threadId}:${selectedAsyncQuestion.turnId}:${selectedAsyncQuestion.itemId}`"
+                    :params="selectedAsyncQuestion"
+                    :sending="selectedAsyncQuestion.sending"
+                    :failed="selectedAsyncQuestion.failed"
+                    dismissible
+                    @dismiss="dismissAsyncQuestion(selectedAsyncQuestion)"
+                    @submit="submitAsyncQuestion(selectedAsyncQuestion, $event)"
+                  />
                   <ThreadPendingRequestPanel
                     v-if="selectedThreadPendingRequest"
                     :request="selectedThreadPendingRequest"
@@ -1057,6 +1068,7 @@
                   />
                   <ThreadComposer
                     v-else
+                    v-show="!selectedAsyncQuestion"
                     ref="threadComposerRef"
                     :active-thread-id="composerThreadContextId"
                     :cwd="composerCwd"
@@ -1192,7 +1204,19 @@
     @remove-queued-message="removeSideConversationQueuedMessage"
     @reorder-queued-message="onReorderSideConversationQueuedMessage"
     @respond-server-request="onRespondSideConversationServerRequest"
-  />
+  >
+    <template v-if="sideAsyncQuestion" #question>
+      <ThreadUserInput
+        :key="`${sideAsyncQuestion.threadId}:${sideAsyncQuestion.turnId}:${sideAsyncQuestion.itemId}`"
+        :params="sideAsyncQuestion"
+        :sending="sideAsyncQuestion.sending"
+        :failed="sideAsyncQuestion.failed"
+        dismissible
+        @dismiss="dismissAsyncQuestion(sideAsyncQuestion)"
+        @submit="submitAsyncQuestion(sideAsyncQuestion, $event)"
+      />
+    </template>
+  </ThreadSideConversation>
   <div v-if="projectZipExportStatus.phase !== 'idle'" class="project-zip-modal-backdrop" role="presentation">
     <div class="project-zip-modal" role="dialog" aria-modal="true" :aria-label="t('Export Project')" @click.stop>
       <div class="project-zip-modal-header">
@@ -1317,6 +1341,7 @@ import ContentHeader from './components/content/ContentHeader.vue'
 import ThreadHeaderActions from './components/content/ThreadHeaderActions.vue'
 import ThreadComposer from './components/content/ThreadComposer.vue'
 import ThreadPendingRequestPanel from './components/content/ThreadPendingRequestPanel.vue'
+import ThreadUserInput from './components/content/ThreadUserInput.vue'
 import QueuedMessages from './components/content/QueuedMessages.vue'
 import RateLimitStatus from './components/content/RateLimitStatus.vue'
 import ComposerDropdown from './components/content/ComposerDropdown.vue'
@@ -1435,6 +1460,10 @@ const {
   selectedThreadGoalError,
   selectedThreadTerminalOpen,
   selectedThreadServerRequests,
+  selectedAsyncQuestion,
+  sideAsyncQuestion,
+  submitAsyncQuestion,
+  dismissAsyncQuestion,
   selectedThreadSubagents,
   selectedThreadIsHistoryWindow,
   selectedThreadHistoryCapacityReached,

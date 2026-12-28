@@ -1,6 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getManualModelIds, saveManualModelId, getMethodCatalog, supportsThreadRollback, rollbackThread, rollbackThreadAndFiles, clearThreadGoal, discardSideConversationThreadInBackground, discardSideConversationThreadOnPageHide, forkThread, getAvailableModelIds, getCurrentModelConfig, getSkillsList, getThreadDetail, getThreadGoal, getThreadTitleCache, listDirectoryComposioConnectors, resumeThread, setCodexSpeedMode, setThreadGoal, startSideConversation, startThreadTurn } from './codexGateway'
 
+describe('async question replies', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('steers only the turn that asked the questions', async () => {
+    const { requests } = mockRpcFetch()
+    const { answerAsyncQuestions } = await import('./codexGateway')
+    await answerAsyncQuestions('thread-1', 'turn-1', 'Blue')
+    expect(requests).toEqual([{
+      method: 'turn/steer',
+      params: { threadId: 'thread-1', expectedTurnId: 'turn-1', input: [{ type: 'text', text: 'Blue' }] },
+    }])
+  })
+})
+
 describe('thread title cache request failures', () => {
   afterEach(() => vi.unstubAllGlobals())
 
