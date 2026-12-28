@@ -7,10 +7,11 @@
 
 #### Steps
 1. Pin two threads from the sidebar using the pin button.
-2. Confirm the same threads and order appear in the other Codex surface when its CLI supports native thread sections.
+2. Confirm the same threads appear in the other Codex surface when its CLI supports native thread sections. In codex-mobile the most recently updated thread appears first, even if the older thread was pinned last.
 3. Pin or unpin one thread in the other surface, then return focus to codex-mobile.
 4. Confirm codex-mobile reflects the external change immediately after focus; leave it visible for 5 seconds and confirm later changes also appear.
-5. Refresh the app page and confirm the same threads are still shown in the `Pinned` section and in the same order.
+5. 在固定区较旧的对话中发送消息。等本轮完成并刷新列表后，确认该对话排到固定区首位，重新加载页面后仍然如此。
+   在含有超过 10 条未固定对话的项目中，展开列表并给第 11 条对话发送消息。等待更新后收起列表，确认该对话位于项目首位，项目之间的顺序保持不变。
 6. Archive one of the pinned threads from the thread menu, then refresh again.
 7. Restrict workspace roots so another project's pinned thread is hidden, then pin or unpin a visible thread.
 8. In the other Codex surface, pin a different thread immediately before step 7 and confirm both changes survive.
@@ -23,7 +24,7 @@
 #### Expected Results
 - Linux CLIs exposing `threadSection/list` and `thread/section/move` use Codex's native `Pinned` section. Windows and older CLIs use `~/.codex/.codex-global-state.json` key `pinned-thread-ids` so pinned threads remain in their project list.
 - A visible page checks pin state at most once every 5 seconds; a hidden page sends no polling request, and focus/visibility recovery refreshes immediately.
-- Pin order is preserved between reloads.
+- 固定区和各项目内的对话分别按最后更新时间降序显示，时间相同则保持原有顺序。侧栏展示顺序不回写到原生固定列表。
 - A failed pin write restores the previous sidebar state instead of showing an unsaved change.
 - Archiving explicitly removes that thread from Pinned before sending the archive request.
 - A pin write failure leaves the thread unarchived and reports the failure.

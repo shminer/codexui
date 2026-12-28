@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { loadPinnedThreadSummaryBatches, unpinThreadBeforeArchive, updatePinnedThreadIds } from './pinnedThreadUtils'
+import { compareThreadsByRecency, loadPinnedThreadSummaryBatches, unpinThreadBeforeArchive, updatePinnedThreadIds } from './pinnedThreadUtils'
+
+describe('compareThreadsByRecency', () => {
+  it('sorts by latest update, falls back to creation time and preserves ties', () => {
+    const old = '2026-04-01T00:00:00.000Z'
+    const recent = '2026-04-03T00:00:00.000Z'
+    const rows = [
+      { id: 'old', createdAtIso: old, updatedAtIso: old },
+      { id: 'updated', createdAtIso: old, updatedAtIso: recent },
+      { id: 'created', createdAtIso: '2026-04-02T00:00:00.000Z', updatedAtIso: '' },
+      { id: 'tied', createdAtIso: recent, updatedAtIso: recent },
+    ]
+    expect(rows.sort(compareThreadsByRecency).map(row => row.id)).toEqual(['updated', 'tied', 'created', 'old'])
+  })
+})
 
 describe('updatePinnedThreadIds', () => {
   it('pins only the target and preserves pins outside the visible workspace', () => {

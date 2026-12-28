@@ -1,3 +1,14 @@
+import type { UiThread } from '../../types/codex'
+
+type ThreadTime = Pick<UiThread, 'updatedAtIso' | 'createdAtIso'>
+
+export function compareThreadsByRecency(first: ThreadTime, second: ThreadTime): number {
+  // Thread timestamps are normalized to UTC ISO strings before reaching the sidebar.
+  const a = first.updatedAtIso || first.createdAtIso
+  const b = second.updatedAtIso || second.createdAtIso
+  return a === b ? 0 : a > b ? -1 : 1
+}
+
 export function updatePinnedThreadIds(
   pinnedThreadIds: string[],
   threadId: string,

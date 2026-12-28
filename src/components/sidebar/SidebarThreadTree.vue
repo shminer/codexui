@@ -899,7 +899,7 @@ import { useFeedbackDiagnostics } from '../../composables/useFeedbackDiagnostics
 import { getPathLeafName, getPathParent, isAbsoluteLikePath, isProjectlessChatPath } from '../../pathUtils.js'
 import ComposerDropdown from '../content/ComposerDropdown.vue'
 import SidebarMenuRow from './SidebarMenuRow.vue'
-import { loadPinnedThreadSummaryBatches, unpinThreadBeforeArchive, updatePinnedThreadIds } from './pinnedThreadUtils'
+import { compareThreadsByRecency, loadPinnedThreadSummaryBatches, unpinThreadBeforeArchive, updatePinnedThreadIds } from './pinnedThreadUtils'
 import { dispatchThreadRowInteraction } from './threadRowInteraction'
 
 const props = defineProps<{
@@ -1271,11 +1271,7 @@ const globalThreads = computed<UiThread[]>(() => {
     }
   }
 
-  return rows.sort((first, second) => {
-    const firstTimestamp = new Date(first.updatedAtIso || first.createdAtIso).getTime()
-    const secondTimestamp = new Date(second.updatedAtIso || second.createdAtIso).getTime()
-    return secondTimestamp - firstTimestamp
-  })
+  return rows.sort(compareThreadsByRecency)
 })
 
 const chatThreads = computed(() => {
@@ -1474,7 +1470,7 @@ const unpinnedThreadsByProjectName = computed(() => {
   const map = new Map<string, UiThread[]>()
   for (const group of props.groups) {
     const rows = group.threads.filter((thread) => !pinnedThreadIdSet.value.has(thread.id) && !optimisticallyArchivedThreadIdSet.value.has(thread.id))
-    map.set(group.projectName, rows)
+    map.set(group.projectName, rows.sort(compareThreadsByRecency))
   }
   return map
 })
@@ -1498,7 +1494,8 @@ const pinnedThreads = computed(() =>
   pinnedThreadIds.value
     .map((threadId) => threadById.value.get(threadId) ?? hydratedPinnedThreadById.value[threadId] ?? null)
     .filter((thread): thread is UiThread => thread !== null)
-    .filter(threadMatchesSearch),
+    .filter(threadMatchesSearch)
+    .sort(compareThreadsByRecency),
 )
 
 function togglePinnedSection(): void {
