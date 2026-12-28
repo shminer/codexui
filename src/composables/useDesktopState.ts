@@ -5552,10 +5552,18 @@ export function useDesktopState() {
       const item = asRecord(params?.item)
       if (notification.method === 'item/completed' && item?.type === 'agentMessage' && Array.isArray(item.questions)) {
         const turnId = readString(params?.turnId)
-        const activeTurnId = activeTurnIdByThreadId.value[notificationThreadId]
-        if (activeTurnId ? activeTurnId === turnId : inProgressById.value[notificationThreadId]) {
-          asyncQuestions.enqueue(notificationThreadId, turnId, readString(item.id), item.questions)
+        const itemId = readString(item.id)
+        const questions = item.questions
+        const enqueue = () => {
+          const active = activeTurnIdByThreadId.value[notificationThreadId]
+          if (!turnId || (active ? active !== turnId : !inProgressById.value[notificationThreadId])) return
+          // A live question can arrive before the saved queue has been restored.
+          asyncQuestions.restore(notificationThreadId, turnId)
+          asyncQuestions.enqueue(notificationThreadId, turnId, itemId, questions)
         }
+        const loading = loadMessagePromiseByThreadId.get(notificationThreadId)
+        if (loading && !activeTurnIdByThreadId.value[notificationThreadId]) void loading.then(enqueue, () => {})
+        else enqueue()
       }
       if (item?.type === 'contextCompaction' && typeof item.id === 'string' && !historyWindowThreadIds.has(notificationThreadId)) {
         const previous = persistedMessagesByThreadId.value[notificationThreadId] ?? []

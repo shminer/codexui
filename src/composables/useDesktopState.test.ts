@@ -248,6 +248,31 @@ describe('agent questions', () => {
     expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
   })
 
+  it.each([true, false])('keeps saved questions ahead of live arrivals during reload (turn known=%s)', async known => {
+    const threadId = 'thread-1'
+    const turnId = 'active'
+    const { state, emit } = await setupTurnLifecycleNotificationState(threadId)
+    window.sessionStorage.setItem(`codex.session.async-questions.${threadId}`, JSON.stringify([
+      { turnId, itemId: 'first', questions: [{ title: 'First?' }] },
+    ]))
+    if (known) emit({ method: 'turn/started', params: { threadId, turn: { id: turnId } } })
+    gatewayMocks.getThreadDetail.mockResolvedValue({
+      messages: [], inProgress: true, activeTurnId: turnId, turnIndexByTurnId: {}, hasMoreOlder: false,
+    })
+    const loading = state.loadMessages(threadId)
+    for (const id of ['second', 'first', 'second']) {
+      const item = { type: 'agentMessage', id, questions: [{ title: id }] }
+      emit({ method: 'item/completed', params: { threadId, turnId, item } })
+    }
+    await loading
+    for (const id of ['first', 'second']) {
+      expect(state.selectedAsyncQuestion.value?.itemId).toBe(id)
+      state.dismissAsyncQuestion(state.selectedAsyncQuestion.value!)
+    }
+    expect(state.selectedAsyncQuestion.value).toBeUndefined()
+    expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
+  })
+
   it('allows a retry and drops async questions on interruption without steering a later turn', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     const threadId = 'thread-1'
