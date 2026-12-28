@@ -85,7 +85,7 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
     if (request.sending || current(request.threadId) !== request) return
     const answers = request.questions.map((_, index) => result.answers[index + 1]?.answers[0])
     if (answers.some(answer => !answer)) return
-    const text = answers.length === 1 ? answers[0] : answers.map((answer, i) => `${i + 1}. ${answer}`).join('\n')
+    const text = request.questions.map(({ title }, i) => `> ${title.replace(/\n/g, '\n> ')}\n${answers[i]}`).join('\n\n')
     request.sending = true
     request.failed = false
     try {

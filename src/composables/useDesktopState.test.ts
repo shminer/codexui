@@ -226,7 +226,7 @@ describe('agent questions', () => {
     if (side) expect(window.sessionStorage.setItem).not.toHaveBeenCalled()
     const result = { answers: { 1: { answers: ['Blue'] }, 2: { answers: ['Keep it light'] } } }
     await Promise.all([state.submitAsyncQuestion(current.value!, result), state.submitAsyncQuestion(current.value!, result)])
-    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '1. Blue\n2. Keep it light')
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '> Color?\nBlue\n\n> Note?\nKeep it light')
     expect(gatewayMocks.replyToServerRequest).not.toHaveBeenCalled()
     expect(current.value).toBeUndefined()
     expect(messages.value.some(message => message.id === item.id)).toBe(true)
@@ -248,14 +248,15 @@ describe('agent questions', () => {
     expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
   })
 
-  it.each([true, false])('keeps saved questions ahead of live arrivals during reload (turn known=%s)', async known => {
+  it.each(['known', 'loading', 'retry'])('keeps saved questions ahead of live arrivals during reload (%s)', async phase => {
     const threadId = 'thread-1'
     const turnId = 'active'
     const { state, emit } = await setupTurnLifecycleNotificationState(threadId)
     window.sessionStorage.setItem(`codex.session.async-questions.${threadId}`, JSON.stringify([
       { turnId, itemId: 'first', questions: [{ title: 'First?' }] },
     ]))
-    if (known) emit({ method: 'turn/started', params: { threadId, turn: { id: turnId } } })
+    if (phase === 'known') emit({ method: 'turn/started', params: { threadId, turn: { id: turnId } } })
+    if (phase === 'retry') gatewayMocks.getThreadDetail.mockRejectedValueOnce(new Error('Offline'))
     gatewayMocks.getThreadDetail.mockResolvedValue({
       messages: [], inProgress: true, activeTurnId: turnId, turnIndexByTurnId: {}, hasMoreOlder: false,
     })
@@ -264,7 +265,13 @@ describe('agent questions', () => {
       const item = { type: 'agentMessage', id, questions: [{ title: id }] }
       emit({ method: 'item/completed', params: { threadId, turnId, item } })
     }
-    await loading
+    if (phase === 'retry') {
+      await expect(loading).rejects.toThrow('Offline')
+      expect(state.selectedAsyncQuestion.value).toBeUndefined()
+      await state.loadMessages(threadId, { force: true })
+    } else {
+      await loading
+    }
     for (const id of ['first', 'second']) {
       expect(state.selectedAsyncQuestion.value?.itemId).toBe(id)
       state.dismissAsyncQuestion(state.selectedAsyncQuestion.value!)
@@ -283,6 +290,7 @@ describe('agent questions', () => {
     gatewayMocks.answerAsyncQuestions.mockRejectedValueOnce(new Error('Network unavailable'))
     const result = { answers: { 1: { answers: ['Note'] } } }
     await state.submitAsyncQuestion(request, result)
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledWith(threadId, 'active', '> Note?\nNote')
     expect(state.selectedAsyncQuestion.value).toMatchObject({ failed: true, sending: false })
     emit({ method: 'turn/completed', params: { threadId, turn: { id: 'active', status: 'interrupted' } } })
     expect(state.selectedAsyncQuestion.value).toBeUndefined()

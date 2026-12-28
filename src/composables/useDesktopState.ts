@@ -1916,8 +1916,12 @@ export function useDesktopState() {
   const persistedUserMessageByThreadId = ref<Record<string, boolean>>({})
   const pendingServerRequestsByThreadId = ref<Record<string, UiServerRequest[]>>({})
   const asyncQuestions = useAsyncQuestions(isKnownSideConversationThread)
-  const selectedAsyncQuestion = computed(() => asyncQuestions.current(selectedThreadId.value))
-  const sideAsyncQuestion = computed(() => asyncQuestions.current(sideConversationThreadId.value))
+  function activeAsyncQuestion(threadId: string) {
+    const question = asyncQuestions.current(threadId)
+    return question?.turnId === activeTurnIdByThreadId.value[threadId] ? question : undefined
+  }
+  const selectedAsyncQuestion = computed(() => activeAsyncQuestion(selectedThreadId.value))
+  const sideAsyncQuestion = computed(() => activeAsyncQuestion(sideConversationThreadId.value))
   let pendingServerRequestsRevision = 0
   const pendingTurnRequestByThreadId = ref<Record<string, PendingTurnRequest>>({})
   const codexRateLimit = ref<UiRateLimitSnapshot | null>(null)
@@ -2558,7 +2562,7 @@ export function useDesktopState() {
     const visible = isKnownSideConversationThread(threadId)
       ? [...new Map(rows.map((message) => [message.id, message])).values()]
       : rows
-    const questionId = asyncQuestions.current(threadId)?.itemId
+    const questionId = activeAsyncQuestion(threadId)?.itemId
     const combined = questionId ? visible.filter(message => message.id !== questionId) : visible
 
     const saved = savedTurnSummariesByThreadId.value[threadId] ?? []
@@ -5552,18 +5556,14 @@ export function useDesktopState() {
       const item = asRecord(params?.item)
       if (notification.method === 'item/completed' && item?.type === 'agentMessage' && Array.isArray(item.questions)) {
         const turnId = readString(params?.turnId)
-        const itemId = readString(item.id)
-        const questions = item.questions
-        const enqueue = () => {
-          const active = activeTurnIdByThreadId.value[notificationThreadId]
-          if (!turnId || (active ? active !== turnId : !inProgressById.value[notificationThreadId])) return
-          // A live question can arrive before the saved queue has been restored.
+        const active = activeTurnIdByThreadId.value[notificationThreadId]
+        // Queue before the history read settles. Only the confirmed turn can display the prompt.
+        const canQueue = active ? active === turnId
+          : inProgressById.value[notificationThreadId] || loadMessagePromiseByThreadId.has(notificationThreadId)
+        if (turnId && canQueue) {
           asyncQuestions.restore(notificationThreadId, turnId)
-          asyncQuestions.enqueue(notificationThreadId, turnId, itemId, questions)
+          asyncQuestions.enqueue(notificationThreadId, turnId, readString(item.id), item.questions)
         }
-        const loading = loadMessagePromiseByThreadId.get(notificationThreadId)
-        if (loading && !activeTurnIdByThreadId.value[notificationThreadId]) void loading.then(enqueue, () => {})
-        else enqueue()
       }
       if (item?.type === 'contextCompaction' && typeof item.id === 'string' && !historyWindowThreadIds.has(notificationThreadId)) {
         const previous = persistedMessagesByThreadId.value[notificationThreadId] ?? []
@@ -6619,7 +6619,7 @@ export function useDesktopState() {
       }
       if (lifecycleUnchanged) {
         setThreadInProgress(threadId, inProgress)
-        asyncQuestions.restore(threadId, inProgress ? activeTurnId : '')
+        if (!inProgress || activeTurnId) asyncQuestions.restore(threadId, inProgress ? activeTurnId : '')
         clearTransientTurnErrorForThread(threadId)
       }
       if (lifecycleUnchanged && inProgress && activeTurnId) {
