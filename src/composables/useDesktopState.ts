@@ -1915,8 +1915,7 @@ export function useDesktopState() {
   const threadListedByServerById = ref<Record<string, boolean>>({})
   const persistedUserMessageByThreadId = ref<Record<string, boolean>>({})
   const pendingServerRequestsByThreadId = ref<Record<string, UiServerRequest[]>>({})
-  const replyingServerRequestIds = new Set<number>()
-  const asyncQuestions = useAsyncQuestions()
+  const asyncQuestions = useAsyncQuestions(isKnownSideConversationThread)
   const selectedAsyncQuestion = computed(() => asyncQuestions.current(selectedThreadId.value))
   const sideAsyncQuestion = computed(() => asyncQuestions.current(sideConversationThreadId.value))
   let pendingServerRequestsRevision = 0
@@ -2556,9 +2555,11 @@ export function useDesktopState() {
     const persisted = persistedMessagesByThreadId.value[threadId] ?? []
     const inHistoryWindow = historyWindowThreadIds.has(threadId)
     const rows = inHistoryWindow ? persisted : [...persisted, ...getAllLiveMessagesForThread(threadId)]
-    const combined = isKnownSideConversationThread(threadId)
+    const visible = isKnownSideConversationThread(threadId)
       ? [...new Map(rows.map((message) => [message.id, message])).values()]
       : rows
+    const questionId = asyncQuestions.current(threadId)?.itemId
+    const combined = questionId ? visible.filter(message => message.id !== questionId) : visible
 
     const saved = savedTurnSummariesByThreadId.value[threadId] ?? []
     const current = turnSummaryByThreadId.value[threadId]
@@ -3671,7 +3672,7 @@ export function useDesktopState() {
     }
     pendingServerRequestsByThreadId.value = nextPending
     for (const id of asyncQuestions.pending.keys()) {
-      if (!activeThreadIds.has(id)) asyncQuestions.pending.delete(id)
+      if (!activeThreadIds.has(id)) asyncQuestions.clear(id)
     }
   }
 
@@ -3778,7 +3779,7 @@ export function useDesktopState() {
   function setThreadInProgress(threadId: string, nextInProgress: boolean): void {
     if (!threadId) return
     if (!nextInProgress) {
-      asyncQuestions.pending.delete(threadId)
+      asyncQuestions.clear(threadId)
       flushPendingContentDeltas(threadId)
     }
     const currentValue = inProgressById.value[threadId] === true
@@ -4633,6 +4634,10 @@ export function useDesktopState() {
       readString(requestParamRecord?.call_id)
     )
     const receivedAtIso = readString(row.receivedAtIso) || new Date().toISOString()
+    const existing = pendingServerRequestsByThreadId.value[threadId]?.find(request =>
+      request.id === id && request.receivedAtIso === receivedAtIso && request.method === method,
+    )
+    if (existing) return existing
 
     return {
       id,
@@ -5572,7 +5577,7 @@ export function useDesktopState() {
     const startedTurn = readTurnStartedInfo(notification)
     if (startedTurn) {
       if (asyncQuestions.current(startedTurn.threadId)?.turnId !== startedTurn.turnId) {
-        asyncQuestions.pending.delete(startedTurn.threadId)
+        asyncQuestions.clear(startedTurn.threadId)
       }
       if (isKnownSideConversationThread(startedTurn.threadId)) {
         if (typeof turnIndexByTurnIdByThreadId.value[startedTurn.threadId]?.[startedTurn.turnId] === 'number' && activeTurnIdByThreadId.value[startedTurn.threadId] === startedTurn.turnId) return
@@ -6606,6 +6611,7 @@ export function useDesktopState() {
       }
       if (lifecycleUnchanged) {
         setThreadInProgress(threadId, inProgress)
+        asyncQuestions.restore(threadId, inProgress ? activeTurnId : '')
         clearTransientTurnErrorForThread(threadId)
       }
       if (lifecycleUnchanged && inProgress && activeTurnId) {
@@ -7094,7 +7100,7 @@ export function useDesktopState() {
   }
 
   function forgetDeletedThread(threadId: string): void {
-    asyncQuestions.pending.delete(threadId)
+    asyncQuestions.clear(threadId)
     queueMutationRevision += 1
     queuedMessagesByThreadId.value = omitKey(queuedMessagesByThreadId.value, threadId)
     queueProcessingByThreadId.value = omitKey(queueProcessingByThreadId.value, threadId)
@@ -7297,7 +7303,7 @@ export function useDesktopState() {
 
   function clearSideConversationThreadState(threadId: string): void {
     if (!threadId) return
-    asyncQuestions.pending.delete(threadId)
+    asyncQuestions.clear(threadId)
     expandedHistoryThreadIds.delete(threadId)
     changedHistoryThreadIds.delete(threadId)
     readingHistoryThreadIds.delete(threadId)
@@ -8566,8 +8572,10 @@ export function useDesktopState() {
   }
 
   async function respondToPendingServerRequest(reply: UiServerRequestReply): Promise<boolean> {
-    if (replyingServerRequestIds.has(reply.id)) return false
-    replyingServerRequestIds.add(reply.id)
+    const request = Object.values(pendingServerRequestsByThreadId.value).flat().find(row => row.id === reply.id)
+    if (!request || request.sending) return false
+    request.sending = true
+    request.failed = false
     try {
       await replyToServerRequest(reply.id, {
         result: reply.result,
@@ -8577,10 +8585,11 @@ export function useDesktopState() {
       enforceInactiveThreadBodies()
       return true
     } catch (unknownError) {
+      request.failed = true
       error.value = unknownError instanceof Error ? unknownError.message : 'Failed to reply to server request'
       return false
     } finally {
-      replyingServerRequestIds.delete(reply.id)
+      request.sending = false
     }
   }
 

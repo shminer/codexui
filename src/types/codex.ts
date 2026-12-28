@@ -264,6 +264,8 @@ export type ThreadHistorySource = 'persisted' | 'ephemeral'
 
 export type UiServerRequest = {
   id: number
+  sending?: boolean
+  failed?: boolean
   method: string
   threadId: string
   turnId: string

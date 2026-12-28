@@ -4,6 +4,9 @@
     :class="{ 'is-queued': hasQueueAbove }"
     :inert="sending"
     :aria-busy="sending"
+    @pointerdown.capture="touched = true"
+    @click.capture="touched = true"
+    @input.capture="touched = true"
     @keydown="onKeydown"
   >
     <template v-if="current">
@@ -16,6 +19,9 @@
         <header ref="heading" tabindex="-1" class="question-heading">
           <button v-if="dismissible" type="button" class="question-close" :aria-label="t('Close')" @click="emit('dismiss')">
             <IconTablerX />
+          </button>
+          <button v-else-if="canSkip" type="button" class="float-right ml-2 px-1 font-normal" @click="skip">
+            {{ remaining <= 60 && !touched ? t('Skip in {seconds}s', { seconds: remaining }) : t('Skip') }}
           </button>
           <span v-if="current.question && current.header && current.header !== current.question" class="question-topic">
             {{ current.header }}
@@ -76,7 +82,7 @@
     </template>
     <div v-else class="question-footer">
       {{ t('No questions to answer') }}
-      <button type="button" class="question-submit" @click="emit('submit', { answers: {} })">
+      <button type="button" class="question-submit" @click="skip">
         {{ t('Skip') }}
       </button>
     </div>
@@ -84,7 +90,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import type { UserInputResult } from '../../types/codex'
 import IconTablerChevronLeft from '../icons/IconTablerChevronLeft.vue'
@@ -93,7 +99,7 @@ import IconTablerX from '../icons/IconTablerX.vue'
 import { useThreadUserInput } from './threadUserInput'
 
 const props = defineProps<{
-  params: unknown
+  request: object
   requestCount?: number
   hasQueueAbove?: boolean
   dismissible?: boolean
@@ -102,10 +108,28 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: [result: UserInputResult]; dismiss: [] }>()
 const { t } = useUiLanguage()
-const { count, index, current, answered, complete, text, goTo, choose, advance, result } =
-  useThreadUserInput(props.params)
+const { count, index, current, answered, complete, text, goTo, choose, advance, result, canSkip, touched } =
+  useThreadUserInput(props.request)
 const heading = ref<HTMLElement | null>(null)
 let touchStart: Touch | null = null
+
+const remaining = ref(120)
+let timer: number | undefined
+onMounted(() => {
+  if (!canSkip || touched.value || props.failed || props.sending) return
+  timer = window.setInterval(() => {
+    if (touched.value || props.sending || props.failed) return window.clearInterval(timer)
+    if (heading.value?.ownerDocument.hidden) return
+    if (--remaining.value === 0) skip()
+  }, 1000)
+})
+onUnmounted(() => window.clearInterval(timer))
+
+function skip(): void {
+  touched.value = true
+  window.clearInterval(timer)
+  emit('submit', { answers: {} })
+}
 
 watch(index, () => heading.value?.focus({ preventScroll: true }), { flush: 'post' })
 
@@ -122,6 +146,7 @@ function onEnter(event: KeyboardEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  touched.value = true
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
   if ((event.target as HTMLElement)?.tagName === 'INPUT') return
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

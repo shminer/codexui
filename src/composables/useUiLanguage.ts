@@ -314,6 +314,7 @@ const zhCN: Record<string, string> = {
   'Approval choices': '审批选项',
   'No, and tell Codex what to do differently': '不允许，并告诉 Codex 应如何调整',
   'Skip': '跳过',
+  'Skip in {seconds}s': '{seconds} 秒后跳过',
   'Server': '服务器',
   'Open authorization link': '打开授权链接',
   'Value': '值',

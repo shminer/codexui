@@ -1052,7 +1052,7 @@
                     v-if="selectedAsyncQuestion"
                     v-show="!selectedThreadPendingRequest"
                     :key="`${selectedAsyncQuestion.threadId}:${selectedAsyncQuestion.turnId}:${selectedAsyncQuestion.itemId}`"
-                    :params="selectedAsyncQuestion"
+                    :request="selectedAsyncQuestion"
                     :sending="selectedAsyncQuestion.sending"
                     :failed="selectedAsyncQuestion.failed"
                     dismissible
@@ -1208,7 +1208,7 @@
     <template v-if="sideAsyncQuestion" #question>
       <ThreadUserInput
         :key="`${sideAsyncQuestion.threadId}:${sideAsyncQuestion.turnId}:${sideAsyncQuestion.itemId}`"
-        :params="sideAsyncQuestion"
+        :request="sideAsyncQuestion"
         :sending="sideAsyncQuestion.sending"
         :failed="sideAsyncQuestion.failed"
         dismissible

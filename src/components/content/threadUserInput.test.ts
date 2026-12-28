@@ -9,6 +9,13 @@ const questions = [
 ]
 
 describe('thread user input', () => {
+  it('uses the same panel for async titles and plain string options', () => {
+    const input = useThreadUserInput({ questions: [{ title: 'Color?', options: ['Blue'] }] })
+    expect(input.current.value).toMatchObject({ question: 'Color?', isOther: true, options: [{ label: 'Blue' }] })
+    input.choose('Blue')
+    expect(input.result()).toEqual({ answers: { 1: { answers: ['Blue'] } } })
+  })
+
   it('advances after a choice, keeps answers on review, and never fills in unvisited questions', () => {
     const input = useThreadUserInput({ questions })
     expect(input.current.value.selected).toBe('')
@@ -46,9 +53,24 @@ describe('thread user input', () => {
 
   it('supports a standalone secret without trimming it or sharing drafts between requests', () => {
     const params = { questions: [{ id: 'secret', isSecret: true }] }
-    const input = useThreadUserInput(params)
+    const input = useThreadUserInput({ params })
     input.text.value = ' a b '
     expect(input.result()?.answers.secret.answers).toEqual([' a b '])
-    expect(useThreadUserInput(params).result()).toBeNull()
+    expect(useThreadUserInput({ params }).result()).toBeNull()
+  })
+
+  it('keeps progress through remounts and allows skipping only explicitly non-blocking prompts', () => {
+    const request = { params: { questions, isBlocking: false } }
+    const input = useThreadUserInput(request)
+    expect(input.canSkip).toBe(true)
+    input.touched.value = true
+    input.choose('B')
+    const reopened = useThreadUserInput(request)
+    expect(reopened.touched.value).toBe(true)
+    expect(reopened.index.value).toBe(1)
+    reopened.goTo(0)
+    expect(reopened.current.value.selected).toBe('B')
+    expect(useThreadUserInput({ params: { questions } }).canSkip).toBe(false)
+    expect(useThreadUserInput({ params: { questions, isBlocking: true } }).canSkip).toBe(false)
   })
 })

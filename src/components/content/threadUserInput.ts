@@ -1,4 +1,4 @@
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, toRefs } from 'vue'
 import type { UserInputResult } from '../../types/codex'
 
 type Question = {
@@ -28,19 +28,20 @@ function readQuestions(params: unknown): Question[] {
   const questions: Question[] = []
   for (const row of rows) {
     const question = asRecord(row)
-    const id = readString(question?.id)
+    const title = question?.id ? '' : readString(question?.title)
+    const id = title ? String(questions.length + 1) : readString(question?.id)
     if (!question || !id) continue
     const options = Array.isArray(question.options) ? question.options : []
     questions.push({
       id,
       header: readString(question.header),
-      question: readString(question.question),
+      question: title || readString(question.question),
       isSecret: question.isSecret === true,
-      isOther: question.isOther === true,
-      options: options.map(asRecord).map(option => ({
-        label: readString(option?.label),
-        description: readString(option?.description),
-      })).filter(option => option.label),
+      isOther: Boolean(title) || question.isOther === true,
+      options: options.map(option => {
+        const row = asRecord(option)
+        return { label: readString(row?.label ?? option), description: readString(row?.description) }
+      }).filter(option => option.label),
       selected: '',
       text: '',
     })
@@ -52,9 +53,16 @@ function answer(question: Question): string {
   return question.selected || (question.isSecret ? question.text : question.text.trim())
 }
 
-export function useThreadUserInput(params: unknown) {
-  const questions = reactive(readQuestions(params))
-  const index = ref(0)
+// Keep progress only while the request is pending, even when its panel unmounts.
+const drafts = new WeakMap<object, { questions: Question[]; index: number; touched: boolean }>()
+
+export function useThreadUserInput(request: object) {
+  const params = 'params' in request ? request.params : request
+  const draft = drafts.get(request) ?? reactive({ questions: readQuestions(params), index: 0, touched: false })
+  drafts.set(request, draft)
+  const { questions } = draft
+  const { index, touched } = toRefs(draft)
+  const canSkip = asRecord(params)?.isBlocking === false
   const current = computed(() => questions[index.value])
   const answered = computed(() => Boolean(current.value && answer(current.value)))
   const firstUnanswered = computed(() => questions.findIndex(question => !answer(question)))
@@ -90,5 +98,5 @@ export function useThreadUserInput(params: unknown) {
     }
   }
 
-  return { count: questions.length, index, current, answered, complete, text, goTo, choose, advance, result }
+  return { count: questions.length, index, current, answered, complete, text, goTo, choose, advance, result, canSkip, touched }
 }

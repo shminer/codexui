@@ -3,7 +3,9 @@
     <ThreadUserInput
       v-if="request.method === 'item/tool/requestUserInput'"
       :key="`${request.threadId}:${request.id}:${request.receivedAtIso}`"
-      :params="request.params"
+      :request="request"
+      :sending="request.sending"
+      :failed="request.failed"
       :request-count="requestCount"
       :has-queue-above="hasQueueAbove"
       @submit="emit('respondServerRequest', { id: request.id, result: $event })"

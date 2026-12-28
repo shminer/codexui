@@ -210,6 +210,7 @@ describe('agent questions', () => {
     if (side) await state.openSideConversation('thread-1')
     const threadId = side ? 'side-thread-default' : 'thread-1'
     const current = side ? state.sideAsyncQuestion : state.selectedAsyncQuestion
+    const messages = side ? state.sideConversationMessages : state.messages
     const item = {
       type: 'agentMessage', id: 'ask', delivery: 'async', text: 'Pick a color and add a note',
       questions: [{ title: 'Color?', options: ['Red', 'Blue'] }, { title: 'Note?' }],
@@ -220,15 +221,31 @@ describe('agent questions', () => {
     expect(current.value).toBeUndefined()
     emit({ method: 'item/completed', params })
     emit({ method: 'item/completed', params })
-    expect(current.value?.questions).toMatchObject([
-      { question: 'Color?', options: [{ label: 'Red' }, { label: 'Blue' }] },
-      { question: 'Note?', options: [] },
-    ])
+    expect(current.value?.questions).toMatchObject(item.questions)
+    expect(messages.value.some(message => message.id === item.id)).toBe(false)
+    if (side) expect(window.sessionStorage.setItem).not.toHaveBeenCalled()
     const result = { answers: { 1: { answers: ['Blue'] }, 2: { answers: ['Keep it light'] } } }
     await Promise.all([state.submitAsyncQuestion(current.value!, result), state.submitAsyncQuestion(current.value!, result)])
     expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '1. Blue\n2. Keep it light')
     expect(gatewayMocks.replyToServerRequest).not.toHaveBeenCalled()
     expect(current.value).toBeUndefined()
+    expect(messages.value.some(message => message.id === item.id)).toBe(true)
+  })
+
+  it.each(['active', 'next'])('restores async prompts only when the original turn is live (%s)', async activeTurnId => {
+    const { emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const threadId = 'thread-1'
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'active' } } })
+    const item = { type: 'agentMessage', id: 'ask', questions: [{ title: 'Note?' }] }
+    emit({ method: 'item/completed', params: { threadId, turnId: 'active', item } })
+    gatewayMocks.getThreadDetail.mockResolvedValue({
+      messages: [], inProgress: true, activeTurnId, turnIndexByTurnId: {}, hasMoreOlder: false,
+    })
+    const reloaded = useDesktopState()
+    reloaded.primeSelectedThread(threadId)
+    await reloaded.loadMessages(threadId)
+    expect(reloaded.selectedAsyncQuestion.value?.itemId).toBe(activeTurnId === 'active' ? 'ask' : undefined)
+    expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
   })
 
   it('allows a retry and drops async questions on interruption without steering a later turn', async () => {
@@ -276,7 +293,12 @@ describe('agent questions', () => {
     })
     expect(state.selectedThreadServerRequests.value).toMatchObject([{ id: 42, method: 'item/tool/requestUserInput' }])
     const reply = { id: 42, result: { answers: { color: { answers: ['Blue'] } } } }
+    gatewayMocks.replyToServerRequest.mockRejectedValueOnce(new Error('Offline'))
+    await expect(state.respondToPendingServerRequest(reply)).resolves.toBe(false)
+    expect(state.selectedThreadServerRequests.value[0]).toMatchObject({ failed: true, sending: false })
+    gatewayMocks.replyToServerRequest.mockClear()
     const first = state.respondToPendingServerRequest(reply)
+    expect(state.selectedThreadServerRequests.value[0]).toMatchObject({ failed: false, sending: true })
     const duplicate = state.respondToPendingServerRequest(reply)
     expect(await Promise.all([first, duplicate])).toEqual([true, false])
     expect(gatewayMocks.replyToServerRequest).toHaveBeenCalledTimes(1)

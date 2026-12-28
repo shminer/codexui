@@ -6,16 +6,55 @@ type AsyncRequest = {
   itemId: string
   threadId: string
   turnId: string
-  questions: Array<{ id: string; question: string; isOther: boolean; options: Array<{ label: string }> }>
+  questions: Array<{ title: string; options: string[] }>
   sending: boolean
   failed: boolean
 }
 
 // Async questions arrive on an agentMessage, without a server request ID.
-export function useAsyncQuestions() {
+export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
   const pending = reactive(new Map<string, AsyncRequest[]>())
+  const storageKey = (threadId: string) => `codex.session.async-questions.${threadId}`
 
-  function enqueue(threadId: string, turnId: string, itemId: string, rows: unknown[]): void {
+  function save(threadId: string): void {
+    if (isTemporary(threadId)) return
+    try {
+      const queue = pending.get(threadId)
+      if (!queue) window.sessionStorage.removeItem(storageKey(threadId))
+      else window.sessionStorage.setItem(storageKey(threadId), JSON.stringify(
+        queue.map(({ turnId, itemId, questions }) => ({ turnId, itemId, questions })),
+      ))
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+  }
+
+  function clear(threadId: string): void {
+    if (pending.delete(threadId)) save(threadId)
+  }
+
+  function restore(threadId: string, activeTurnId: string): void {
+    if (isTemporary(threadId)) return
+    const open = current(threadId)
+    if (open && activeTurnId && open.turnId !== activeTurnId) clear(threadId)
+    if (open) return
+    try {
+      const raw = window.sessionStorage.getItem(storageKey(threadId))
+      if (!raw) return
+      const rows = JSON.parse(raw)
+      if (!activeTurnId || !Array.isArray(rows)) return window.sessionStorage.removeItem(storageKey(threadId))
+      for (const row of rows) {
+        if (row?.turnId === activeTurnId && typeof row.itemId === 'string' && Array.isArray(row.questions)) {
+          enqueue(threadId, activeTurnId, row.itemId, row.questions, false)
+        }
+      }
+      if (!pending.has(threadId)) window.sessionStorage.removeItem(storageKey(threadId))
+    } catch {
+      // Ignore invalid or unavailable tab state.
+    }
+  }
+
+  function enqueue(threadId: string, turnId: string, itemId: string, rows: unknown[], persist = true): void {
     if (!threadId || !turnId || !itemId || !rows.length) return
     const queue = pending.get(threadId) ?? []
     if (queue.some(request => request.itemId === itemId)) return
@@ -23,15 +62,11 @@ export function useAsyncQuestions() {
     for (const row of rows) {
       if (!row || typeof row !== 'object' || !('title' in row) || typeof row.title !== 'string' || !row.title.trim()) return
       const options = 'options' in row && Array.isArray(row.options) ? row.options : []
-      questions.push({
-        id: String(questions.length + 1),
-        question: row.title.trim(),
-        isOther: true,
-        options: options.filter(label => typeof label === 'string' && label.trim()).map(label => ({ label })),
-      })
+      questions.push({ title: row.title.trim(), options: options.filter(label => typeof label === 'string' && label.trim()) })
     }
     queue.push({ itemId, threadId, turnId, questions, sending: false, failed: false })
     if (queue.length === 1) pending.set(threadId, queue)
+    if (persist) save(threadId)
   }
 
   function current(threadId: string): AsyncRequest | undefined {
@@ -43,11 +78,12 @@ export function useAsyncQuestions() {
     if (queue?.[0] !== request) return
     if (queue.length === 1) pending.delete(request.threadId)
     else queue.shift()
+    save(request.threadId)
   }
 
   async function submit(request: AsyncRequest, result: UserInputResult): Promise<void> {
     if (request.sending || current(request.threadId) !== request) return
-    const answers = request.questions.map(({ id }) => result.answers[id]?.answers[0])
+    const answers = request.questions.map((_, index) => result.answers[index + 1]?.answers[0])
     if (answers.some(answer => !answer)) return
     const text = answers.length === 1 ? answers[0] : answers.map((answer, i) => `${i + 1}. ${answer}`).join('\n')
     request.sending = true
@@ -62,5 +98,5 @@ export function useAsyncQuestions() {
     }
   }
 
-  return { pending, enqueue, current, submit, dismiss }
+  return { pending, enqueue, current, submit, dismiss, clear, restore }
 }
