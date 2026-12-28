@@ -1,3 +1,7 @@
+import type { InjectionKey, Ref } from 'vue'
+
+export const sendWithEnterKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('sendWithEnter')
+
 type ComposerKeyEvent = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'isComposing' | 'repeat'>
 
 export type ComposerSubmitShortcut = 'default' | 'steer' | null

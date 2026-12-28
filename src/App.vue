@@ -1330,7 +1330,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import DesktopLayout from './components/layout/DesktopLayout.vue'
 import SidebarThreadTree from './components/sidebar/SidebarThreadTree.vue'
@@ -1340,6 +1340,7 @@ import type { UiThreadResource } from './threadResources'
 import ContentHeader from './components/content/ContentHeader.vue'
 import ThreadHeaderActions from './components/content/ThreadHeaderActions.vue'
 import ThreadComposer from './components/content/ThreadComposer.vue'
+import { sendWithEnterKey } from './components/content/composerSubmitShortcut'
 import ThreadPendingRequestPanel from './components/content/ThreadPendingRequestPanel.vue'
 import ThreadUserInput from './components/content/ThreadUserInput.vue'
 import QueuedMessages from './components/content/QueuedMessages.vue'
@@ -1731,6 +1732,7 @@ const DARK_MODE_KEY = 'codex-web-local.dark-mode.v1'
 
 const MOBILE_RESUME_RELOAD_MIN_HIDDEN_MS = 400
 const sendWithEnter = ref(loadBoolPref(SEND_WITH_ENTER_KEY, true))
+provide(sendWithEnterKey, sendWithEnter)
 const inProgressSendMode = ref<'steer' | 'queue'>(loadInProgressSendModePref())
 const darkMode = ref<'system' | 'light' | 'dark'>(loadDarkModePref())
 const chatWidth = ref(loadChatWidthPref())

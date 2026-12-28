@@ -87,13 +87,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { inject, ref, watch } from 'vue'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import type { UserInputResult } from '../../types/codex'
 import IconTablerChevronLeft from '../icons/IconTablerChevronLeft.vue'
 import IconTablerChevronRight from '../icons/IconTablerChevronRight.vue'
 import IconTablerX from '../icons/IconTablerX.vue'
 import { useThreadUserInput } from './threadUserInput'
+import { readComposerSubmitShortcut, sendWithEnterKey } from './composerSubmitShortcut'
 
 const props = defineProps<{
   request: object
@@ -105,6 +106,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: [result: UserInputResult]; dismiss: [] }>()
 const { t } = useUiLanguage()
+const sendWithEnter = inject(sendWithEnterKey)
 const { count, index, current, answered, complete, text, goTo, choose, advance, result, canSkip } =
   useThreadUserInput(props.request)
 const heading = ref<HTMLElement | null>(null)
@@ -124,6 +126,7 @@ function continueOrSend(): void {
 
 function onEnter(event: KeyboardEvent): void {
   if (event.isComposing || event.repeat) return
+  if (complete.value && !readComposerSubmitShortcut(event, sendWithEnter?.value)) return
   event.preventDefault()
   continueOrSend()
 }
