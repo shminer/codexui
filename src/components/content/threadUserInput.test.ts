@@ -63,10 +63,8 @@ describe('thread user input', () => {
     const request = { params: { questions, isBlocking: false } }
     const input = useThreadUserInput(request)
     expect(input.canSkip).toBe(true)
-    input.touched.value = true
     input.choose('B')
     const reopened = useThreadUserInput(request)
-    expect(reopened.touched.value).toBe(true)
     expect(reopened.index.value).toBe(1)
     reopened.goTo(0)
     expect(reopened.current.value.selected).toBe('B')

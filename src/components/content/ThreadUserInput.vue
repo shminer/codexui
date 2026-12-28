@@ -4,9 +4,6 @@
     :class="{ 'is-queued': hasQueueAbove }"
     :inert="sending"
     :aria-busy="sending"
-    @pointerdown.capture="touched = true"
-    @click.capture="touched = true"
-    @input.capture="touched = true"
     @keydown="onKeydown"
   >
     <template v-if="current">
@@ -21,7 +18,7 @@
             <IconTablerX />
           </button>
           <button v-else-if="canSkip" type="button" class="float-right ml-2 px-1 font-normal" @click="skip">
-            {{ remaining <= 60 && !touched ? t('Skip in {seconds}s', { seconds: remaining }) : t('Skip') }}
+            {{ t('Skip') }}
           </button>
           <span v-if="current.question && current.header && current.header !== current.question" class="question-topic">
             {{ current.header }}
@@ -90,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import type { UserInputResult } from '../../types/codex'
 import IconTablerChevronLeft from '../icons/IconTablerChevronLeft.vue'
@@ -108,26 +105,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ submit: [result: UserInputResult]; dismiss: [] }>()
 const { t } = useUiLanguage()
-const { count, index, current, answered, complete, text, goTo, choose, advance, result, canSkip, touched } =
+const { count, index, current, answered, complete, text, goTo, choose, advance, result, canSkip } =
   useThreadUserInput(props.request)
 const heading = ref<HTMLElement | null>(null)
 let touchStart: Touch | null = null
 
-const remaining = ref(120)
-let timer: number | undefined
-onMounted(() => {
-  if (!canSkip || touched.value || props.failed || props.sending) return
-  timer = window.setInterval(() => {
-    if (touched.value || props.sending || props.failed) return window.clearInterval(timer)
-    if (heading.value?.ownerDocument.hidden) return
-    if (--remaining.value === 0) skip()
-  }, 1000)
-})
-onUnmounted(() => window.clearInterval(timer))
-
 function skip(): void {
-  touched.value = true
-  window.clearInterval(timer)
   emit('submit', { answers: {} })
 }
 
@@ -146,7 +129,6 @@ function onEnter(event: KeyboardEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  touched.value = true
   if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
   if ((event.target as HTMLElement)?.tagName === 'INPUT') return
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return

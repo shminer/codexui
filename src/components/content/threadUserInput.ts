@@ -1,4 +1,4 @@
-import { computed, reactive, toRefs } from 'vue'
+import { computed, reactive, toRef } from 'vue'
 import type { UserInputResult } from '../../types/codex'
 
 type Question = {
@@ -54,14 +54,14 @@ function answer(question: Question): string {
 }
 
 // Keep progress only while the request is pending, even when its panel unmounts.
-const drafts = new WeakMap<object, { questions: Question[]; index: number; touched: boolean }>()
+const drafts = new WeakMap<object, { questions: Question[]; index: number }>()
 
 export function useThreadUserInput(request: object) {
   const params = 'params' in request ? request.params : request
-  const draft = drafts.get(request) ?? reactive({ questions: readQuestions(params), index: 0, touched: false })
+  const draft = drafts.get(request) ?? reactive({ questions: readQuestions(params), index: 0 })
   drafts.set(request, draft)
   const { questions } = draft
-  const { index, touched } = toRefs(draft)
+  const index = toRef(draft, 'index')
   const canSkip = asRecord(params)?.isBlocking === false
   const current = computed(() => questions[index.value])
   const answered = computed(() => Boolean(current.value && answer(current.value)))
@@ -98,5 +98,5 @@ export function useThreadUserInput(request: object) {
     }
   }
 
-  return { count: questions.length, index, current, answered, complete, text, goTo, choose, advance, result, canSkip, touched }
+  return { count: questions.length, index, current, answered, complete, text, goTo, choose, advance, result, canSkip }
 }
