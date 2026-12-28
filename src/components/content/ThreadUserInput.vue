@@ -20,7 +20,8 @@
           <button v-else-if="canSkip" type="button" class="float-right ml-2 px-1 font-normal" @click="skip">
             {{ t('Skip') }}
           </button>
-          <span v-if="current.question && current.header && current.header !== current.question" class="question-topic">
+          <span v-if="dismissible" class="question-topic">{{ t('Agent still working') }}</span>
+          <span v-else-if="current.question && current.header && current.header !== current.question" class="question-topic">
             {{ current.header }}
           </span>
           {{ current.question || current.header || t('Your answer') }}

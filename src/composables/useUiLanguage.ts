@@ -326,6 +326,7 @@ const zhCN: Record<string, string> = {
   'Continue': '继续',
   'Other answer': '其他答案',
   'Your answer': '请输入答案',
+  'Agent still working': 'Agent 仍在执行',
   'Previous question': '上一题',
   'Next question': '下一题',
   'Next': '下一题',

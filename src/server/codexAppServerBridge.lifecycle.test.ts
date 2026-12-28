@@ -74,6 +74,50 @@ afterEach(() => {
   spawnMock.mockReset()
 })
 
+describe('default mode questions', () => {
+  it('retains the default preset and asks for a synchronous reply without extra RPCs', async () => {
+    const { server, call } = readyServer()
+    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
+    await server.rpc('collaborationMode/list', {})
+    const settings = { model: 'test', reasoning_effort: 'medium', developer_instructions: null }
+    await server.rpc('turn/start', { threadId: 't', collaborationMode: { mode: 'default', settings } })
+    expect(call).toHaveBeenCalledTimes(2)
+    expect(call).toHaveBeenLastCalledWith('turn/start', {
+      threadId: 't',
+      collaborationMode: {
+        mode: 'default',
+        settings: { ...settings, developer_instructions: expect.stringMatching(/^Default rules\.\n\n.*synchronous request_user_input.*wait for the reply/) },
+      },
+    })
+    expect(settings.developer_instructions).toBeNull()
+  })
+
+  it('preserves native instructions on a failed preset read and retries on the next turn', async () => {
+    const { server, call } = readyServer()
+    const params = { threadId: 't', collaborationMode: { mode: 'default', settings: { developer_instructions: null } } }
+    call.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({})
+    await server.rpc('turn/start', params)
+    expect(call).toHaveBeenLastCalledWith('turn/start', params)
+    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
+    await server.rpc('turn/start', params)
+    expect(call.mock.calls.map(([method]) => method)).toEqual([
+      'collaborationMode/list', 'turn/start', 'collaborationMode/list', 'turn/start',
+    ])
+  })
+
+  it('leaves Plan and explicit developer instructions intact', async () => {
+    const { server, call } = readyServer()
+    for (const collaborationMode of [
+      { mode: 'plan', settings: { developer_instructions: null } },
+      { mode: 'default', settings: { developer_instructions: 'Custom rules.' } },
+    ]) {
+      const params = { threadId: 't', collaborationMode }
+      await server.rpc('turn/start', params)
+      expect(call).toHaveBeenLastCalledWith('turn/start', params)
+    }
+  })
+})
+
 describe('app-server lifecycle cancellation', () => {
   it('waits for queue cleanup before returning a successful deletion', async () => {
     const { server, call } = readyServer()
