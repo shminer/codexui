@@ -379,6 +379,15 @@
   @apply border-zinc-700 bg-zinc-800;
 }
 
+:root.dark .thread-user-input {
+  @apply border-zinc-700 bg-zinc-800 text-zinc-100;
+  --question-muted: var(--color-zinc-300);
+  --question-line: var(--color-zinc-600);
+  --question-hover: var(--color-zinc-700);
+  --question-inverse: var(--color-zinc-900);
+  --question-strong: var(--color-zinc-100);
+}
+
 :root.dark .thread-composer-status-row {
   @apply text-zinc-400;
 }

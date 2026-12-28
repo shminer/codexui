@@ -1551,8 +1551,6 @@ const { expandedUserMessageId, copiedMessageId: copiedResponseAnchorId, toggleUs
 const fileChangeActionState = ref<Record<string, 'idle' | 'undoing' | 'redoing' | 'undone' | 'redone'>>({})
 const fileChangeActionError = ref<Record<string, string>>({})
 const fileChangeRedoPatchIds = ref<Record<string, string[]>>({})
-const toolQuestionAnswers = ref<Record<string, string>>({})
-const toolQuestionOtherAnswers = ref<Record<string, string>>({})
 const mcpElicitationAnswers = ref<Record<string, string | number | boolean | string[]>>({})
 const autoFollowOutput = ref(!props.isHistoryWindow && !props.hasMorePersistedBelow)
 const conversationAtBottom = ref(true)
@@ -1678,14 +1676,6 @@ function ensureHighlightJsLoaded(): Promise<void> {
   return highlightJsLoader
 }
 
-type ParsedToolQuestion = {
-  id: string
-  header: string
-  question: string
-  isSecret: boolean
-  isOther: boolean
-  options: Array<{ label: string; description: string }>
-}
 type McpElicitationFieldOption = {
   value: string
   label: string
@@ -3954,90 +3944,6 @@ function readMcpElicitationMultiValue(requestId: number, field: McpElicitationFi
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []
 }
 
-function toolQuestionKey(requestId: number, questionId: string): string {
-  return `${String(requestId)}:${questionId}`
-}
-
-function readToolQuestions(request: UiServerRequest): ParsedToolQuestion[] {
-  const params = asRecord(request.params)
-  const questions = Array.isArray(params?.questions) ? params.questions : []
-  const parsed: ParsedToolQuestion[] = []
-
-  for (const row of questions) {
-    const question = asRecord(row)
-    if (!question) continue
-    const id = typeof question.id === 'string' ? question.id : ''
-    if (!id) continue
-
-    const options = Array.isArray(question.options)
-      ? question.options
-        .map((option) => asRecord(option))
-        .map((option) => ({
-          label: typeof option?.label === 'string' ? option.label : '',
-          description: typeof option?.description === 'string' ? option.description : '',
-        }))
-        .filter((option) => option.label.length > 0)
-      : []
-
-    parsed.push({
-      id,
-      header: typeof question.header === 'string' ? question.header : '',
-      question: typeof question.question === 'string' ? question.question : '',
-      isSecret: question.isSecret === true,
-      isOther: question.isOther === true,
-      options,
-    })
-  }
-
-  return parsed
-}
-
-function readQuestionAnswer(requestId: number, questionId: string, fallback: string): string {
-  const key = toolQuestionKey(requestId, questionId)
-  const saved = toolQuestionAnswers.value[key]
-  if (typeof saved === 'string' && saved.length > 0) return saved
-  return fallback
-}
-
-function onQuestionAnswerInput(requestId: number, questionId: string, event: Event): void {
-  const target = event.target
-  if (!(target instanceof ((props.ownerDocument ?? document).defaultView?.HTMLInputElement ?? HTMLInputElement))) return
-  const key = toolQuestionKey(requestId, questionId)
-  toolQuestionAnswers.value = {
-    ...toolQuestionAnswers.value,
-    [key]: target.value,
-  }
-}
-
-function readQuestionOptionDescription(requestId: number, question: ParsedToolQuestion): string {
-  const selected = readQuestionAnswer(requestId, question.id, question.options[0]?.label || '')
-  const match = question.options.find((option) => option.label === selected)
-  return match?.description ?? ''
-}
-
-function readQuestionOtherAnswer(requestId: number, questionId: string): string {
-  const key = toolQuestionKey(requestId, questionId)
-  return toolQuestionOtherAnswers.value[key] ?? ''
-}
-
-function onQuestionAnswerChange(requestId: number, questionId: string, value: string): void {
-  const key = toolQuestionKey(requestId, questionId)
-  toolQuestionAnswers.value = {
-    ...toolQuestionAnswers.value,
-    [key]: value,
-  }
-}
-
-function onQuestionOtherAnswerInput(requestId: number, questionId: string, event: Event): void {
-  const target = event.target
-  if (!(target instanceof ((props.ownerDocument ?? document).defaultView?.HTMLInputElement ?? HTMLInputElement))) return
-  const key = toolQuestionKey(requestId, questionId)
-  toolQuestionOtherAnswers.value = {
-    ...toolQuestionOtherAnswers.value,
-    [key]: target.value,
-  }
-}
-
 function onMcpElicitationFieldInput(requestId: number, field: McpElicitationField, event: Event): void {
   const target = event.target
   if (!(target instanceof ((props.ownerDocument ?? document).defaultView?.HTMLInputElement ?? HTMLInputElement))) return
@@ -4125,23 +4031,6 @@ function onRespondMcpElicitation(request: UiServerRequest, action: 'accept' | 'd
   emit('respondServerRequest', {
     id: request.id,
     result,
-  })
-}
-
-function onRespondToolRequestUserInput(request: UiServerRequest): void {
-  const questions = readToolQuestions(request)
-  const answers: Record<string, { answers: string[] }> = {}
-
-  for (const question of questions) {
-    const selected = readQuestionAnswer(request.id, question.id, question.options[0]?.label || '')
-    const other = readQuestionOtherAnswer(request.id, question.id).trim()
-    const values = [selected, other].map((value) => value.trim()).filter((value) => value.length > 0)
-    answers[question.id] = { answers: values }
-  }
-
-  emit('respondServerRequest', {
-    id: request.id,
-    result: { answers },
   })
 }
 
@@ -4588,8 +4477,6 @@ watch(
     commandPageStarts.value = {}
     failedMarkdownImages.value = new Set()
     closeDiffViewer()
-    toolQuestionAnswers.value = {}
-    toolQuestionOtherAnswers.value = {}
     mcpElicitationAnswers.value = {}
     if (streamRenderTimer) clearTimeout(streamRenderTimer)
     streamRenderTimer = null

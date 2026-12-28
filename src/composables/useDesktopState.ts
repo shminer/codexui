@@ -1914,6 +1914,7 @@ export function useDesktopState() {
   const threadListedByServerById = ref<Record<string, boolean>>({})
   const persistedUserMessageByThreadId = ref<Record<string, boolean>>({})
   const pendingServerRequestsByThreadId = ref<Record<string, UiServerRequest[]>>({})
+  const replyingServerRequestIds = new Set<number>()
   let pendingServerRequestsRevision = 0
   const pendingTurnRequestByThreadId = ref<Record<string, PendingTurnRequest>>({})
   const codexRateLimit = ref<UiRateLimitSnapshot | null>(null)
@@ -8543,6 +8544,8 @@ export function useDesktopState() {
   }
 
   async function respondToPendingServerRequest(reply: UiServerRequestReply): Promise<boolean> {
+    if (replyingServerRequestIds.has(reply.id)) return false
+    replyingServerRequestIds.add(reply.id)
     try {
       await replyToServerRequest(reply.id, {
         result: reply.result,
@@ -8554,6 +8557,8 @@ export function useDesktopState() {
     } catch (unknownError) {
       error.value = unknownError instanceof Error ? unknownError.message : 'Failed to reply to server request'
       return false
+    } finally {
+      replyingServerRequestIds.delete(reply.id)
     }
   }
 

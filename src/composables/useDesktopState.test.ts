@@ -203,6 +203,26 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('agent questions', () => {
+  it('routes a question to its thread and sends a single reply for repeated clicks', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    emit({
+      method: 'server/request',
+      params: {
+        id: 42, method: 'item/tool/requestUserInput',
+        params: { threadId: 'thread-1', turnId: 'turn-1', questions: [{ id: 'color', question: 'Color?' }] },
+      },
+    })
+    expect(state.selectedThreadServerRequests.value).toMatchObject([{ id: 42, method: 'item/tool/requestUserInput' }])
+    const reply = { id: 42, result: { answers: { color: { answers: ['Blue'] } } } }
+    const first = state.respondToPendingServerRequest(reply)
+    const duplicate = state.respondToPendingServerRequest(reply)
+    expect(await Promise.all([first, duplicate])).toEqual([true, false])
+    expect(gatewayMocks.replyToServerRequest).toHaveBeenCalledTimes(1)
+    expect(state.selectedThreadServerRequests.value).toEqual([])
+  })
+})
+
 describe('realtime plan completion', () => {
   it('retains the final plan for an unselected thread', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1', [thread('other-thread', '/tmp/project')])

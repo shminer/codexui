@@ -272,6 +272,10 @@ export type UiServerRequest = {
   params: unknown
 }
 
+export type UserInputResult = {
+  answers: Record<string, { answers: string[] }>
+}
+
 export type UiServerRequestReply = {
   id: number
   result?: unknown
