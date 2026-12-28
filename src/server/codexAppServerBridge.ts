@@ -6293,6 +6293,8 @@ export class AppServerProcess {
   private readonly notificationListeners = new Set<(value: { method: string; params: unknown }) => void>()
   private readonly threadDeletionListeners = new Set<(threadId: string) => Promise<void>>()
   private readonly pendingServerRequests = new Map<number, PendingServerRequest>()
+  // Codex restarts its nonnegative IDs at zero. Browser IDs outlive the child process.
+  private nextBrowserRequestId = -1
   private readonly activeTurnIds = new Map<string, string>()
   private readonly pendingTurnStarts = new Map<string, Set<Promise<unknown>>>()
   private readonly streamEvents = new ThreadDiagnosticBuffer<StreamEventFrame>()
@@ -6402,7 +6404,7 @@ export class AppServerProcess {
       }
 
       this.pending.clear()
-      this.pendingServerRequests.clear()
+      this.cancelPendingServerRequests()
       this.activeTurnIds.clear()
       this.pendingTurnStarts.clear()
       this.clearRecoverableMemory()
@@ -6874,6 +6876,10 @@ export class AppServerProcess {
     })
   }
 
+  private cancelPendingServerRequests(): void {
+    for (const id of this.pendingServerRequests.keys()) this.resolvePendingServerRequest(id, null)
+  }
+
   private resolvePendingServerRequest(requestId: number, reply: ServerRequestReply | null): void {
     const pendingRequest = this.pendingServerRequests.get(requestId)
     if (!pendingRequest) {
@@ -6890,7 +6896,7 @@ export class AppServerProcess {
     this.emitNotification({
       method: 'server/request/resolved',
       params: {
-        id: requestId,
+        id: pendingRequest.id,
         method: pendingRequest.method,
         threadId,
         mode: reply ? 'manual' : 'server',
@@ -6943,7 +6949,7 @@ export class AppServerProcess {
     }
 
     const pendingRequest: PendingServerRequest = {
-      id: requestId,
+      id: this.nextBrowserRequestId--,
       method,
       params,
       receivedAtIso: new Date().toISOString(),
@@ -7100,8 +7106,6 @@ export class AppServerProcess {
   }
 
   async respondToServerRequest(payload: unknown): Promise<void> {
-    await this.ensureInitialized()
-
     const body = asRecord(payload)
     if (!body) {
       throw new Error('Invalid response payload: expected object')
@@ -7111,6 +7115,8 @@ export class AppServerProcess {
     if (typeof id !== 'number' || !Number.isInteger(id)) {
       throw new Error('Invalid response payload: "id" must be an integer')
     }
+    const requestId = Array.from(this.pendingServerRequests).find(([, request]) => request.id === id)?.[0]
+    if (requestId === undefined) throw new Error('This server request is no longer pending')
 
     const rawError = asRecord(body.error)
     if (rawError) {
@@ -7120,7 +7126,7 @@ export class AppServerProcess {
       const code = typeof rawError.code === 'number' && Number.isFinite(rawError.code)
         ? Math.trunc(rawError.code)
         : -32000
-      this.resolvePendingServerRequest(id, { error: { code, message } })
+      this.resolvePendingServerRequest(requestId, { error: { code, message } })
       return
     }
 
@@ -7128,7 +7134,7 @@ export class AppServerProcess {
       throw new Error('Invalid response payload: expected "result" or "error"')
     }
 
-    this.resolvePendingServerRequest(id, { result: body.result })
+    this.resolvePendingServerRequest(requestId, { result: body.result })
   }
 
   listPendingServerRequests(): PendingServerRequest[] {
@@ -7140,6 +7146,7 @@ export class AppServerProcess {
     this.initialized = false
     this.initializePromise = null
     this.activeConfigSignature = ''
+    this.cancelPendingServerRequests()
     this.clearRecoverableMemory()
     if (!this.process) return
 
@@ -7154,7 +7161,6 @@ export class AppServerProcess {
       request.reject(failure)
     }
     this.pending.clear()
-    this.pendingServerRequests.clear()
     this.activeTurnIds.clear()
     this.pendingTurnStarts.clear()
 

@@ -51,7 +51,7 @@ describe('app-server stdout framing', () => {
     internals.handleLine(JSON.stringify({ id, result: { thread: { id: 't1' } } }))
 
     await expect(outgoing).resolves.toEqual({ thread: { id: 't1' } })
-    expect(server.listPendingServerRequests()).toMatchObject([question])
+    expect(server.listPendingServerRequests()).toMatchObject([{ method: question.method, params: question.params }])
   })
 
   it('clears interrupted questions from the live panel and snapshot without sending a reply', () => {
@@ -59,14 +59,37 @@ describe('app-server stdout framing', () => {
     const listener = vi.fn()
     server.onNotification(listener)
     internals.handleLine(JSON.stringify({ id: 7, method: 'item/tool/requestUserInput', params: { threadId: 't1' } }))
+    const [question] = server.listPendingServerRequests()
     internals.handleLine(JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 't1', requestId: 7 } }))
 
     expect(server.listPendingServerRequests()).toEqual([])
     expect(listener).toHaveBeenLastCalledWith({
       method: 'server/request/resolved',
-      params: expect.objectContaining({ id: 7, threadId: 't1' }),
+      params: expect.objectContaining({ id: question.id, threadId: 't1' }),
     })
     expect(proc.stdin.read()).toBeNull()
+  })
+
+  it('retires old browser requests when a restarted child reuses its RPC id', async () => {
+    const { server, internals, proc } = startMockProcess()
+    const listener = vi.fn()
+    server.onNotification(listener)
+    const ask = (threadId: string) => internals.handleLine(JSON.stringify({
+      id: 0, method: 'item/tool/requestUserInput', params: { threadId },
+    }))
+    ask('before')
+    const [old] = server.listPendingServerRequests()
+    proc.emit('exit', 1)
+    expect(listener).toHaveBeenLastCalledWith({
+      method: 'server/request/resolved', params: expect.objectContaining({ id: old.id, threadId: 'before' }),
+    })
+    const restarted = startMockProcess(server)
+    ask('after')
+    const [current] = server.listPendingServerRequests()
+    await expect(server.respondToServerRequest({ id: old.id, result: {} })).rejects.toThrow('no longer pending')
+    expect(restarted.proc.stdin.read()).toBeNull()
+    await server.respondToServerRequest({ id: current.id, result: { answers: {} } })
+    expect(JSON.parse(restarted.proc.stdin.read().toString())).toMatchObject({ id: 0, result: { answers: {} } })
   })
 
   it('delivers a large fragmented JSON response once and preserves split UTF-8 and CRLF', () => {
