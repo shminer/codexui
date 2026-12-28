@@ -6277,7 +6277,7 @@ const MERGEABLE_ITEM_TYPES = new Set([
   'fileChange',
 ])
 
-const WAIT_FOR_USER_INPUT = 'When asking the user a question, call the synchronous request_user_input tool by itself and wait for the reply. Do not ask via request_user_input_async or other asynchronous messages. If the synchronous tool is unavailable, end the turn with the question. Keep permission approvals on their dedicated approval flow.'
+const WAIT_FOR_USER_INPUT = 'When a decision requires the user’s answer, use the synchronous request_user_input tool and wait for the reply. If unavailable, end the turn with the question.'
 
 export class AppServerProcess {
   readonly ephemeralHistory = new EphemeralHistoryStore()
@@ -6288,7 +6288,7 @@ export class AppServerProcess {
   private lifecycleEpoch = 0
   private initialized = false
   private initializePromise: Promise<void> | null = null
-  private collaborationModes: Promise<unknown> | null = null
+  private defaultModeInstructions = ''
   private stdoutLines: ReturnType<typeof createInterface> | null = null
   private nextId = 1
   private stopping = false
@@ -6367,7 +6367,7 @@ export class AppServerProcess {
   private start(): void {
     if (this.process) return
 
-    this.collaborationModes = null
+    this.defaultModeInstructions = ''
     this.stopping = false
     const config = this.buildAppServerConfig()
     this.activeConfigSignature = this.getAppServerConfigSignature(config)
@@ -7017,33 +7017,6 @@ export class AppServerProcess {
     if (epoch !== this.lifecycleEpoch) throw new Error('codex app-server lifecycle changed')
   }
 
-  private async startTurn(params: unknown, epoch: number): Promise<unknown> {
-    const turn = asRecord(params)
-    const mode = asRecord(turn?.collaborationMode)
-    const settings = asRecord(mode?.settings)
-    if (mode?.mode !== 'default' || settings?.developer_instructions !== null) return this.call('turn/start', params)
-
-    // Non-null instructions replace the native preset. Reuse the list loaded by the UI.
-    this.collaborationModes ??= this.call('collaborationMode/list', {})
-    const presets = this.collaborationModes
-    const result = await presets.catch(() => {
-      if (this.collaborationModes === presets) this.collaborationModes = null
-      return null
-    })
-    this.assertLifecycleEpoch(epoch)
-    const modes = asRecord(result)?.data
-    const preset = Array.isArray(modes) ? modes.map(asRecord).find(row => row?.mode === 'default') : null
-    const base = readNonEmptyString(preset?.developer_instructions)
-    if (!base) return this.call('turn/start', params)
-    return this.call('turn/start', {
-      ...turn,
-      collaborationMode: {
-        ...mode,
-        settings: { ...settings, developer_instructions: `${base}\n\n${WAIT_FOR_USER_INPUT}` },
-      },
-    })
-  }
-
   async rpc(method: string, params: unknown): Promise<unknown> {
     this.disposeIfConfigChanged()
     const epoch = this.lifecycleEpoch
@@ -7067,8 +7040,25 @@ export class AppServerProcess {
         if (epoch === this.lifecycleEpoch) this.pendingEphemeralStarts--
       }
     }
-    const request = method === 'turn/start' ? this.startTurn(params, epoch) : this.call(method, params)
-    if (method === 'collaborationMode/list') this.collaborationModes = request
+    // Only reuse a preset already returned to the UI. Sending must never wait for it.
+    if (method === 'collaborationMode/list') {
+      const result = await this.call(method, params)
+      this.assertLifecycleEpoch(epoch)
+      const modes = asRecord(result)?.data
+      const preset = Array.isArray(modes) ? modes.map(asRecord).find(row => row?.mode === 'default') : null
+      const base = readNonEmptyString(preset?.developer_instructions)
+      this.defaultModeInstructions = base ? `${base}\n\n${WAIT_FOR_USER_INPUT}` : ''
+      return result
+    }
+    if (method === 'turn/start' && this.defaultModeInstructions) {
+      const turn = asRecord(params)
+      const mode = asRecord(turn?.collaborationMode)
+      const settings = asRecord(mode?.settings)
+      if (mode?.mode === 'default' && settings?.developer_instructions === null) {
+        params = { ...turn, collaborationMode: { ...mode, settings: { ...settings, developer_instructions: this.defaultModeInstructions } } }
+      }
+    }
+    const request = this.call(method, params)
     if (method === 'thread/unsubscribe' && threadId) {
       const result = await request
       this.assertLifecycleEpoch(epoch)

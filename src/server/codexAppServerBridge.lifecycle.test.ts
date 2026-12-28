@@ -92,21 +92,37 @@ describe('default mode questions', () => {
     expect(settings.developer_instructions).toBeNull()
   })
 
-  it('preserves native instructions on a failed preset read and retries on the next turn', async () => {
+  it('sends immediately before, during and after a failed preset read', async () => {
     const { server, call } = readyServer()
     const params = { threadId: 't', collaborationMode: { mode: 'default', settings: { developer_instructions: null } } }
-    call.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({})
+    const list = deferred()
+    call.mockImplementation(async method => method === 'collaborationMode/list' ? list.promise : {})
+    await server.rpc('turn/start', params)
+    const loading = server.rpc('collaborationMode/list', {})
+    await server.rpc('turn/start', params)
+    list.reject(new Error('Unavailable'))
+    await expect(loading).rejects.toThrow('Unavailable')
+    await server.rpc('turn/start', params)
+    expect(call.mock.calls).toEqual([
+      ['turn/start', params], ['collaborationMode/list', {}], ['turn/start', params], ['turn/start', params],
+    ])
+  })
+
+  it('drops the previous instructions when the refreshed preset is empty', async () => {
+    const { server, call } = readyServer()
+    const params = { threadId: 't', collaborationMode: { mode: 'default', settings: { developer_instructions: null } } }
+    for (const instructions of ['Default rules.', null]) {
+      call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: instructions }] })
+      await server.rpc('collaborationMode/list', {})
+    }
     await server.rpc('turn/start', params)
     expect(call).toHaveBeenLastCalledWith('turn/start', params)
-    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
-    await server.rpc('turn/start', params)
-    expect(call.mock.calls.map(([method]) => method)).toEqual([
-      'collaborationMode/list', 'turn/start', 'collaborationMode/list', 'turn/start',
-    ])
   })
 
   it('leaves Plan and explicit developer instructions intact', async () => {
     const { server, call } = readyServer()
+    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
+    await server.rpc('collaborationMode/list', {})
     for (const collaborationMode of [
       { mode: 'plan', settings: { developer_instructions: null } },
       { mode: 'default', settings: { developer_instructions: 'Custom rules.' } },
