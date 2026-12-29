@@ -77,87 +77,47 @@
         </div>
         <div v-else-if="isCommandMessage(message)" class="message-row" data-role="system">
           <div class="message-stack" data-role="system">
-            <button
-              v-if="getGroupedCommandsForLatest(message).length > 0"
-              type="button"
-              class="cmd-row cmd-row-group cmd-compact"
-              :class="[commandStatusClass(message), { 'cmd-expanded': isCommandGroupExpanded(message) }]"
-              @click="toggleCommandGroup(message)"
-            >
-              <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandGroupExpanded(message) }">▶</span>
-              <span class="cmd-group-label">{{ commandGroupSummaryLabel(message) }}</span>
-              <span class="cmd-status">{{ commandGroupSummaryStatus(message) }}</span>
-            </button>
-            <div
-              v-if="getGroupedCommandsForLatest(message).length > 0 && isCommandGroupExpanded(message)"
-              class="cmd-group-wrap"
-              :class="{ 'cmd-group-visible': isCommandGroupExpanded(message) }"
-            >
-              <div class="cmd-group-inner">
-                <div
-                  v-for="cmd in getCommandPage(getCommandBlockForLatest(message), message.id)"
-                  :key="`grouped-cmd-${cmd.id}`"
-                  class="worked-cmd-item"
-                >
-                  <button
-                    type="button"
-                    class="cmd-row"
-                    :class="[
-                      commandStatusClass(cmd),
-                      {
-                        'cmd-expanded': isCommandExpanded(cmd),
-                        'cmd-compact': true,
-                      },
-                    ]"
-                    @click="toggleCommandExpand(cmd)"
-                  >
-                    <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandExpanded(cmd) }">▶</span>
-                    <code class="cmd-label">{{ cmd.commandExecution?.command || '(command)' }}</code>
-                    <span class="cmd-status">{{ commandStatusLabel(cmd) }}</span>
-                  </button>
-                  <div
-                    v-if="isCommandExpanded(cmd)"
-                    class="cmd-output-wrap"
-                    :class="{ 'cmd-output-visible': isCommandExpanded(cmd) }"
-                  >
-                    <div class="cmd-output-inner">
-                      <CommandOutput :thread-id="activeThreadId" :message="cmd" :condensed="isCommandOutputCondensed(cmd)" :recoverable-history="recoverableHistory" :history-source="historySource" />
-                    </div>
-                  </div>
-                </div>
-                <div v-if="getCommandBlockForLatest(message).length > COMMAND_PAGE_SIZE" class="command-page-tools">
-                  <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="commandPageStart(getCommandBlockForLatest(message), message.id) === 0" @click="moveCommandPage(getCommandBlockForLatest(message), message.id, -1)"><IconTablerChevronLeft /></button>
-                  <button type="button" title="Later commands" aria-label="Later commands" :disabled="commandPageStart(getCommandBlockForLatest(message), message.id) + COMMAND_PAGE_SIZE >= getCommandBlockForLatest(message).length" @click="moveCommandPage(getCommandBlockForLatest(message), message.id, 1)"><IconTablerChevronRight /></button>
-                </div>
-              </div>
-            </div>
-            <template v-if="getGroupedCommandsForLatest(message).length === 0">
+            <template v-if="groupedCommandsByLatestId[message.id]">
               <button
                 type="button"
-                class="cmd-row"
-                :class="[
-                  commandStatusClass(message),
-                  {
-                    'cmd-expanded': isCommandExpanded(message),
-                    'cmd-compact': isCommandCompact(message),
-                  },
-                ]"
-                @click="toggleCommandExpand(message)"
+                class="cmd-row cmd-row-group cmd-compact"
+                :class="{ 'cmd-expanded': isCommandGroupExpanded(message) }"
+                :aria-expanded="isCommandGroupExpanded(message)"
+                @click="toggleCommandGroup(message)"
               >
-                <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandExpanded(message) }">▶</span>
-                <code class="cmd-label">{{ message.commandExecution?.command || '(command)' }}</code>
-                <span class="cmd-status">{{ commandStatusLabel(message) }}</span>
+                <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandGroupExpanded(message) }">▶</span>
+                <span class="cmd-group-label">{{ commandGroupSummaryLabel(message) }}</span>
+                <span v-if="groupedCommandsByLatestId[message.id].hasError" class="text-xs text-rose-500">{{ t('Has errors') }}</span>
+                <span v-else class="text-emerald-600">✓</span>
               </button>
-              <div
-                v-if="isCommandExpanded(message)"
-                class="cmd-output-wrap"
-                :class="{ 'cmd-output-visible': isCommandExpanded(message) }"
-              >
-                <div class="cmd-output-inner">
-                  <CommandOutput :thread-id="activeThreadId" :message="message" :condensed="isCommandOutputCondensed(message)" :recoverable-history="recoverableHistory" :history-source="historySource" />
+              <div v-if="isCommandGroupExpanded(message)" class="cmd-group-inner w-full">
+                <CommandRow
+                  v-for="cmd in getCommandPage(groupedCommandsByLatestId[message.id].commands, message.id)"
+                  :key="cmd.id"
+                  :message="cmd"
+                  :thread-id="activeThreadId"
+                  :expanded="expandedCommandIds.has(cmd.id)"
+                  :condensed="isLiveTurnRuntime"
+                  :recoverable-history="recoverableHistory"
+                  :history-source="historySource"
+                  @toggle="toggleCommandExpand(cmd)"
+                />
+                <div v-if="groupedCommandsByLatestId[message.id].commands.length > COMMAND_PAGE_SIZE" class="command-page-tools">
+                  <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="commandPageStart(groupedCommandsByLatestId[message.id].commands, message.id) === 0" @click="moveCommandPage(groupedCommandsByLatestId[message.id].commands, message.id, -1)"><IconTablerChevronLeft /></button>
+                  <button type="button" title="Later commands" aria-label="Later commands" :disabled="commandPageStart(groupedCommandsByLatestId[message.id].commands, message.id) + COMMAND_PAGE_SIZE >= groupedCommandsByLatestId[message.id].commands.length" @click="moveCommandPage(groupedCommandsByLatestId[message.id].commands, message.id, 1)"><IconTablerChevronRight /></button>
                 </div>
               </div>
             </template>
+            <CommandRow
+              v-else
+              :message="message"
+              :thread-id="activeThreadId"
+              :expanded="expandedCommandIds.has(message.id)"
+              :condensed="isLiveTurnRuntime"
+              :recoverable-history="recoverableHistory"
+              :history-source="historySource"
+              @toggle="toggleCommandExpand(message)"
+            />
             <time
               v-if="formatMessageDateTime(message.createdAtIso)"
               class="message-timestamp"
@@ -346,37 +306,17 @@
                     <span class="worked-separator-line" aria-hidden="true" />
                   </button>
                   <div v-if="isWorkedExpanded(message)" class="worked-details">
-                    <div
+                    <CommandRow
                       v-for="cmd in getCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id)"
-                      :key="`worked-cmd-${cmd.id}`"
-                      class="worked-cmd-item"
-                    >
-                      <button
-                        type="button"
-                        class="cmd-row"
-                        :class="[
-                          commandStatusClass(cmd),
-                          {
-                            'cmd-expanded': isCommandExpanded(cmd),
-                            'cmd-compact': isCommandCompact(cmd),
-                          },
-                        ]"
-                        @click="toggleCommandExpand(cmd)"
-                      >
-                        <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandExpanded(cmd) }">▶</span>
-                        <code class="cmd-label">{{ cmd.commandExecution?.command || '(command)' }}</code>
-                        <span class="cmd-status">{{ commandStatusLabel(cmd) }}</span>
-                      </button>
-                      <div
-                        v-if="isCommandExpanded(cmd)"
-                        class="cmd-output-wrap"
-                        :class="{ 'cmd-output-visible': isCommandExpanded(cmd) }"
-                      >
-                        <div class="cmd-output-inner">
-                          <CommandOutput :thread-id="activeThreadId" :message="cmd" :condensed="isCommandOutputCondensed(cmd)" :recoverable-history="recoverableHistory" :history-source="historySource" />
-                        </div>
-                      </div>
-                    </div>
+                      :key="cmd.id"
+                      :message="cmd"
+                      :thread-id="activeThreadId"
+                      :expanded="expandedCommandIds.has(cmd.id)"
+                      :condensed="isLiveTurnRuntime"
+                      :recoverable-history="recoverableHistory"
+                      :history-source="historySource"
+                      @toggle="toggleCommandExpand(cmd)"
+                    />
                     <div v-if="getCommandsForWorked(messages, messages.indexOf(message)).length > COMMAND_PAGE_SIZE" class="command-page-tools">
                       <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="commandPageStart(getCommandsForWorked(messages, messages.indexOf(message)), message.id) === 0" @click="moveCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id, -1)"><IconTablerChevronLeft /></button>
                       <button type="button" title="Later commands" aria-label="Later commands" :disabled="commandPageStart(getCommandsForWorked(messages, messages.indexOf(message)), message.id) + COMMAND_PAGE_SIZE >= getCommandsForWorked(messages, messages.indexOf(message)).length" @click="moveCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id, 1)"><IconTablerChevronRight /></button>
@@ -1069,7 +1009,7 @@ import { BoundedRenderCache } from './boundedRenderCache'
 import type { ListItem, MessageBlock, TableAlignment, TaskListItem } from './messageBlockTypes'
 
 import CopyableOutputBlock from './CopyableOutputBlock.vue'
-import CommandOutput from './CommandOutput.vue'
+import CommandRow from './CommandRow.vue'
 import MessageBlockRenderer from './MessageBlockRenderer.vue'
 import MermaidBlock from './MermaidBlock.vue'
 import { isMermaidLanguage } from './mermaidViewport'
@@ -1088,7 +1028,6 @@ import IconTablerX from '../icons/IconTablerX.vue'
 type HighlightJsModule = (typeof import('highlight.js/lib/common'))['default']
 
 const expandedCommandIds = ref<Set<string>>(new Set())
-const collapsedAutoCommandIds = ref<Set<string>>(new Set())
 const expandedCommandGroupIds = ref<Set<string>>(new Set())
 const expandedWorkedIds = ref<Set<string>>(new Set())
 const expandedFileChangeSummaryIds = ref<Set<string>>(new Set())
@@ -1223,58 +1162,41 @@ function isCopyableAssistantMessage(message: UiMessage): boolean {
     && !(message.messageType ?? '').endsWith('.live')
 }
 
-const activeCommandMessageId = computed(() => {
-  for (let index = props.messages.length - 1; index >= 0; index -= 1) {
-    const message = props.messages[index]
-    if (message.messageType === 'commandExecution' && message.commandExecution?.status === 'inProgress') {
-      return message.id
-    }
-  }
-  return ''
-})
-
-const hasLiveAssistantText = computed(() =>
-  props.messages.some((message) =>
-    message.role === 'assistant' &&
-    message.messageType === 'agentMessage.live' &&
-    message.text.trim().length > 0,
+const isLiveTurnRuntime = computed(() =>
+  Boolean(props.liveOverlay) || props.messages.some((message) =>
+    message.commandExecution?.status === 'inProgress' ||
+    (message.role === 'assistant' && message.messageType === 'agentMessage.live' && message.text.trim().length > 0),
   ),
 )
 
-const isLiveTurnRuntime = computed(() =>
-  Boolean(props.liveOverlay) || activeCommandMessageId.value.length > 0 || hasLiveAssistantText.value,
-)
-
-const groupedCommandsByLatestId = computed<Record<string, UiMessage[]>>(() => {
-  const next: Record<string, UiMessage[]> = {}
-  for (let index = 0; index < props.messages.length;) {
-    const message = props.messages[index]
-    if (!isCommandMessage(message)) {
-      index += 1
-      continue
+const groupedCommandsByLatestId = computed(() => {
+  const groups: Record<string, { commands: UiMessage[]; hasError: boolean }> = {}
+  let commands: UiMessage[] = []
+  for (let i = 0; i < props.messages.length; i++) {
+    const message = props.messages[i]
+    if (!isCommandMessage(message) || message.commandExecution?.status === 'inProgress') continue
+    commands.push(message)
+    const next = props.messages[i + 1]
+    if (next && isCommandMessage(next) && next.commandExecution?.status !== 'inProgress') continue
+    if (commands.length > 1 || next?.commandExecution?.status === 'inProgress') {
+      groups[message.id] = {
+        commands,
+        hasError: commands.some(({ commandExecution: ce }) => ce?.status !== 'completed' || ce.exitCode !== 0),
+      }
     }
-
-    const block: UiMessage[] = []
-    while (index < props.messages.length && isCommandMessage(props.messages[index])) {
-      block.push(props.messages[index])
-      index += 1
-    }
-
-    if (block.length <= 1) continue
-    const latest = block[block.length - 1]
-    next[latest.id] = block.slice(0, -1)
+    commands = []
   }
-  return next
+  return groups
 })
 
 const hiddenGroupedCommandIds = computed(() => {
-  const next = new Set<string>()
-  for (const commands of Object.values(groupedCommandsByLatestId.value)) {
+  const hidden = new Set<string>()
+  for (const [latestId, { commands }] of Object.entries(groupedCommandsByLatestId.value)) {
     for (const command of commands) {
-      next.add(command.id)
+      if (command.id !== latestId) hidden.add(command.id)
     }
   }
-  return next
+  return hidden
 })
 
 function readPlanExplanation(message: UiMessage): string {
@@ -1296,53 +1218,10 @@ function planStepStatusIcon(status: UiPlanStep['status']): string {
   }
 }
 
-function isCommandAutoExpanded(message: UiMessage): boolean {
-  return !hasLiveAssistantText.value && message.id === activeCommandMessageId.value
-}
-
-function isCommandExpanded(message: UiMessage): boolean {
-  if (!isCommandMessage(message)) return false
-  return expandedCommandIds.value.has(message.id)
-    || (!collapsedAutoCommandIds.value.has(message.id) && isCommandAutoExpanded(message))
-}
-
-function isCommandCompact(message: UiMessage): boolean {
-  return isCommandMessage(message) && isLiveTurnRuntime.value
-}
-
-function isCommandOutputCondensed(message: UiMessage): boolean {
-  return isCommandMessage(message) && (isLiveTurnRuntime.value || message.commandExecution?.status === 'inProgress')
-}
-
 function toggleCommandExpand(message: UiMessage): void {
-  if (!isCommandMessage(message)) return
-
-  const nextExpanded = new Set(expandedCommandIds.value)
-  const nextCollapsedAuto = new Set(collapsedAutoCommandIds.value)
-  const isAutoExpanded = isCommandAutoExpanded(message)
-  const isManuallyExpanded = nextExpanded.has(message.id)
-
-  if (isManuallyExpanded) {
-    nextExpanded.delete(message.id)
-    if (isAutoExpanded) nextCollapsedAuto.add(message.id)
-  } else if (isAutoExpanded && !nextCollapsedAuto.has(message.id)) {
-    nextCollapsedAuto.add(message.id)
-  } else {
-    nextExpanded.add(message.id)
-    nextCollapsedAuto.delete(message.id)
-  }
-
-  expandedCommandIds.value = nextExpanded
-  collapsedAutoCommandIds.value = nextCollapsedAuto
-}
-
-function getGroupedCommandsForLatest(message: UiMessage): UiMessage[] {
-  return groupedCommandsByLatestId.value[message.id] ?? []
-}
-
-function getCommandBlockForLatest(message: UiMessage): UiMessage[] {
-  if (!isCommandMessage(message)) return []
-  return [...getGroupedCommandsForLatest(message), message]
+  const expanded = expandedCommandIds.value
+  if (expanded.has(message.id)) expanded.delete(message.id)
+  else expanded.add(message.id)
 }
 
 function commandPageStart(commands: UiMessage[], groupId: string): number {
@@ -1360,8 +1239,6 @@ function moveCommandPage(commands: UiMessage[], groupId: string, direction: numb
 }
 
 function toggleCommandGroup(message: UiMessage): void {
-  const groupedCommands = getGroupedCommandsForLatest(message)
-  if (groupedCommands.length === 0) return
   const next = new Set(expandedCommandGroupIds.value)
   if (next.has(message.id)) next.delete(message.id)
   else next.add(message.id)
@@ -1374,14 +1251,8 @@ function isCommandGroupExpanded(message: UiMessage): boolean {
 }
 
 function commandGroupSummaryLabel(message: UiMessage): string {
-  const count = getGroupedCommandsForLatest(message).length + 1
-  const latestCommand = message.commandExecution?.command?.trim() || '(command)'
-  const countLabel = count === 1 ? '1 command' : `${count} commands`
-  return `${countLabel} · latest: ${latestCommand}`
-}
-
-function commandGroupSummaryStatus(message: UiMessage): string {
-  return commandStatusLabel(message)
+  const count = groupedCommandsByLatestId.value[message.id].commands.length
+  return t(count === 1 ? '1 command' : '{count} commands', { count })
 }
 
 function toggleWorkedExpand(message: UiMessage): void {
@@ -1437,27 +1308,6 @@ function selectDiffViewerChange(change: UiFileChange): void {
   if (isMobile.value) {
     isDiffViewerFileListOpen.value = false
   }
-}
-
-function commandStatusLabel(message: UiMessage): string {
-  const ce = message.commandExecution
-  if (!ce) return ''
-  const compact = isCommandCompact(message)
-  switch (ce.status) {
-    case 'inProgress': return compact ? 'Running' : '⟳ Running'
-    case 'completed': return ce.exitCode === 0 ? (compact ? 'Done' : '✓ Completed') : `Exit ${ce.exitCode ?? '?'}`
-    case 'failed': return compact ? 'Failed' : '✗ Failed'
-    case 'declined': return compact ? 'Declined' : '⊘ Declined'
-    case 'interrupted': return compact ? 'Stopped' : '⊘ Interrupted'
-    default: return ''
-  }
-}
-
-function commandStatusClass(message: UiMessage): string {
-  const s = message.commandExecution?.status
-  if (s === 'inProgress') return 'cmd-status-running'
-  if (s === 'completed' && message.commandExecution?.exitCode === 0) return 'cmd-status-ok'
-  return 'cmd-status-error'
 }
 
 function pruneCommandIdSet(source: Set<string>, validIds: Set<string>): Set<string> {
@@ -4373,7 +4223,6 @@ watch(
         .map((message) => message.id),
     )
     expandedCommandIds.value = pruneCommandIdSet(expandedCommandIds.value, commandIds)
-    collapsedAutoCommandIds.value = pruneCommandIdSet(collapsedAutoCommandIds.value, commandIds)
     expandedCommandGroupIds.value = pruneCommandIdSet(
       expandedCommandGroupIds.value,
       new Set(Object.keys(groupedCommandsByLatestId.value)),
@@ -4406,17 +4255,6 @@ watch(
     void ensureHighlightJsLoaded()
   },
   { immediate: true },
-)
-
-watch(
-  activeCommandMessageId,
-  (nextId, prevId) => {
-    if (!prevId || prevId === nextId) return
-    if (!collapsedAutoCommandIds.value.has(prevId)) return
-    const nextCollapsedAuto = new Set(collapsedAutoCommandIds.value)
-    nextCollapsedAuto.delete(prevId)
-    collapsedAutoCommandIds.value = nextCollapsedAuto
-  },
 )
 
 watch(
@@ -4470,7 +4308,6 @@ watch(
     scrollerGeneration.value += 1
     clearRenderCaches()
     expandedCommandIds.value = new Set()
-    collapsedAutoCommandIds.value = new Set()
     expandedCommandGroupIds.value = new Set()
     expandedWorkedIds.value = new Set()
     expandedFileChangeSummaryIds.value = new Set()
@@ -5436,10 +5273,6 @@ onBeforeUnmount(() => {
   @apply flex flex-col gap-1.5 pt-2;
 }
 
-.worked-cmd-item {
-  @apply flex flex-col;
-}
-
 .image-modal-backdrop {
   @apply fixed inset-0 z-50 bg-black/40 p-6 flex items-center justify-center;
 }
@@ -5478,15 +5311,6 @@ onBeforeUnmount(() => {
   font-size: 9px;
 }
 
-.cmd-row.cmd-compact .cmd-label {
-  font-size: 0.75rem;
-}
-
-.cmd-row.cmd-compact .cmd-status {
-  max-width: 4.5rem;
-  font-size: 0.75rem;
-}
-
 .cmd-row.cmd-expanded {
   @apply rounded-b-none;
 }
@@ -5499,42 +5323,8 @@ onBeforeUnmount(() => {
   transform: rotate(90deg);
 }
 
-.cmd-label {
-  @apply flex-1 min-w-0 truncate text-xs font-mono text-zinc-700;
-}
-
 .cmd-group-label {
   @apply flex-1 min-w-0 truncate text-xs font-medium text-zinc-600;
-}
-
-.cmd-status {
-  @apply max-w-24 truncate text-right text-[11px] font-medium flex-shrink-0;
-}
-
-.cmd-status-running .cmd-status {
-  @apply text-amber-600;
-}
-
-.cmd-status-ok .cmd-status {
-  @apply text-emerald-600;
-}
-
-.cmd-status-error .cmd-status {
-  @apply text-rose-600;
-}
-
-.cmd-output-wrap {
-  @apply rounded-b-lg bg-zinc-900;
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 300ms ease-out, border-color 300ms ease-out;
-  border: 1px solid transparent;
-  border-top: none;
-}
-
-.cmd-output-wrap.cmd-output-visible {
-  grid-template-rows: 1fr;
-  border-color: #e4e4e7;
 }
 
 .cmd-group-wrap {
@@ -5549,19 +5339,6 @@ onBeforeUnmount(() => {
 
 .cmd-group-inner {
   @apply mb-1 flex min-h-0 flex-col gap-1 overflow-hidden pl-2;
-}
-
-.cmd-output-inner {
-  overflow: hidden;
-  min-height: 0;
-}
-
-.cmd-output {
-  @apply m-0 px-3 py-2 text-xs font-mono text-zinc-200 whitespace-pre-wrap break-words max-h-60 overflow-y-auto;
-}
-
-.cmd-output.cmd-output-condensed {
-  max-height: 9rem;
 }
 
 .file-change-summary-block {
