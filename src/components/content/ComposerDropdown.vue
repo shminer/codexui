@@ -4,10 +4,11 @@
       class="composer-dropdown-trigger"
       type="button"
       :title="triggerAccessibleLabel"
-      :aria-label="triggerAccessibleLabel"
+      :aria-label="triggerLabel ? undefined : triggerAccessibleLabel"
       :disabled="disabled"
       @click="onToggle"
     >
+      <span v-if="triggerLabel" class="mr-auto shrink-0 pr-2 font-medium">{{ triggerLabel }}</span>
       <component :is="selectedPrefixIcon" v-if="selectedPrefixIcon" class="composer-dropdown-prefix-icon" />
       <span v-if="!iconOnly" class="composer-dropdown-value">{{ selectedLabel }}</span>
       <IconTablerChevronDown class="composer-dropdown-chevron" />
@@ -96,6 +97,7 @@ const props = defineProps<{
   ownerDocument?: Document
   options: DropdownOption[]
   placeholder?: string
+  triggerLabel?: string
   disabled?: boolean
   selectedPrefixIcon?: Component | null
   iconOnly?: boolean

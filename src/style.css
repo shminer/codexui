@@ -440,6 +440,7 @@
   @apply bg-zinc-700 text-zinc-500;
 }
 
+:root.dark .thread-composer-config-trigger,
 :root.dark .thread-composer-side {
   @apply bg-zinc-700 text-zinc-400 hover:bg-zinc-600 hover:text-zinc-200;
 }

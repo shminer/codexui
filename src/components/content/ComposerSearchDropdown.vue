@@ -6,6 +6,7 @@
       :disabled="disabled"
       @click="onToggle"
     >
+      <span v-if="triggerLabel" class="mr-auto shrink-0 pr-2 font-medium">{{ triggerLabel }}</span>
       <span class="search-dropdown-value">{{ displayLabel }}</span>
       <IconTablerChevronDown class="search-dropdown-chevron" />
     </button>
@@ -126,6 +127,7 @@ const props = defineProps<{
   ownerDocument?: Document
   selectedValues: string[]
   placeholder?: string
+  triggerLabel?: string
   searchPlaceholder?: string
   disabled?: boolean
   openDirection?: 'up' | 'down'

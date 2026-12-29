@@ -392,55 +392,76 @@
           </div>
         </div>
 
-        <ComposerDropdown
-            :owner-document="ownerDocument"
-            class="thread-composer-control"
-            :model-value="selectedModel"
-            :options="modelOptions"
-            :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
-            :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
-            open-direction="up"
+        <div ref="configRootRef" class="contents" @keydown.esc="isConfigOpen = false">
+          <button
+            v-if="isMobile"
+            type="button"
+            class="thread-composer-config-trigger"
             :disabled="isComposerConfigDisabled"
-            enable-search
-            :search-placeholder="t('Search models...')"
-            :create-label="addModel ? t('Add model') : undefined"
-            :duplicate-label="t('Model already exists')"
-            :remove-label="t('Remove model')"
-            :busy="isSavingModel"
-            :error="modelError ? t(modelError) : ''"
-            :create-option="createModel"
-            :empty-label="t('No results')"
-            @remove="removeModel"
-            @update:model-value="onModelSelect"
-        />
+            :aria-expanded="isConfigOpen"
+            @click="isConfigOpen = !isConfigOpen"
+          >
+            <IconTablerBolt v-if="selectedSpeedMode === 'fast'" class="size-3.5 shrink-0 text-amber-500" />
+            <span class="min-w-0 wrap-anywhere">{{ selectedModel ? formatModelLabel(selectedModel) : t('Model') }}</span>
+            <span class="shrink-0 border-l border-current/20 pl-1.5">{{ selectedReasoningEffort ? reasoningLabels[selectedReasoningEffort] : t('Thinking') }}</span>
+            <IconTablerChevronDown class="size-3.5 shrink-0" :class="{ 'rotate-180': isConfigOpen }" />
+          </button>
+          <div v-if="!isMobile || isConfigOpen" :class="isMobile ? 'thread-composer-attach-menu thread-composer-config' : 'contents'">
+            <ComposerDropdown
+              :trigger-label="isMobile ? t('Model') : undefined"
+              :owner-document="ownerDocument"
+              class="thread-composer-control"
+              :model-value="selectedModel"
+              :options="modelOptions"
+              :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
+              :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
+              open-direction="up"
+              :disabled="isComposerConfigDisabled"
+              enable-search
+              :search-placeholder="t('Search models...')"
+              :create-label="addModel ? t('Add model') : undefined"
+              :duplicate-label="t('Model already exists')"
+              :remove-label="t('Remove model')"
+              :busy="isSavingModel"
+              :error="modelError ? t(modelError) : ''"
+              :create-option="createModel"
+              :empty-label="t('No results')"
+              @remove="removeModel"
+              @update:model-value="onModelSelect"
+            />
 
-        <ComposerSearchDropdown
-          :owner-document="ownerDocument"
-            class="thread-composer-control"
-            :options="skillDropdownOptions"
-            :selected-values="selectedSkillPaths"
-            :placeholder="t('Skills')"
-            :search-placeholder="t('Search skills and prompts...')"
-            :create-label="t('Add new prompt')"
-            :allow-remove="true"
-            :remove-label="t('Remove prompt')"
-            open-direction="up"
-            :disabled="isComposerConfigDisabled"
-            @toggle="onSkillDropdownToggle"
-            @create="onCreatePrompt"
-            @remove="onRemovePrompt"
-        />
+            <ComposerSearchDropdown
+              :trigger-label="isMobile ? t('Skills') : undefined"
+              :display-label-override="isMobile && !selectedSkills.length ? t('Select skill') : undefined"
+              :owner-document="ownerDocument"
+              class="thread-composer-control"
+              :options="skillDropdownOptions"
+              :selected-values="selectedSkillPaths"
+              :placeholder="t('Skills')"
+              :search-placeholder="t('Search skills and prompts...')"
+              :create-label="t('Add new prompt')"
+              :allow-remove="true"
+              :remove-label="t('Remove prompt')"
+              open-direction="up"
+              :disabled="isComposerConfigDisabled"
+              @toggle="onSkillDropdownToggle"
+              @create="onCreatePrompt"
+              @remove="onRemovePrompt"
+            />
 
-        <ComposerDropdown
-            :owner-document="ownerDocument"
-            class="thread-composer-control"
-            :model-value="selectedReasoningEffort"
-            :options="reasoningOptions"
-            :placeholder="t('Thinking')"
-            open-direction="up"
-            :disabled="isComposerConfigDisabled"
-            @update:model-value="onReasoningEffortSelect"
-        />
+            <ComposerDropdown
+              :trigger-label="isMobile ? t('Thinking') : undefined"
+              :owner-document="ownerDocument"
+              class="thread-composer-control"
+              :model-value="selectedReasoningEffort"
+              :options="reasoningOptions"
+              :placeholder="t('Thinking')"
+              open-direction="up"
+              :disabled="isComposerConfigDisabled"
+              @update:model-value="onReasoningEffortSelect"
+            />
+          </div>
+        </div>
 
         <div class="thread-composer-actions">
           <button
@@ -542,6 +563,7 @@ import {
 } from '../../api/codexGateway'
 import IconTablerArrowUp from '../icons/IconTablerArrowUp.vue'
 import IconTablerBolt from '../icons/IconTablerBolt.vue'
+import IconTablerChevronDown from '../icons/IconTablerChevronDown.vue'
 import IconTablerFilePencil from '../icons/IconTablerFilePencil.vue'
 import IconTablerFolder from '../icons/IconTablerFolder.vue'
 import IconTablerLayoutSidebar from '../icons/IconTablerLayoutSidebar.vue'
@@ -692,6 +714,8 @@ const pendingAttachmentCount = ref(0)
 const attachmentBatchStats = ref<AttachmentBatchStats | null>(null)
 const isDragActive = ref(false)
 const attachMenuRootRef = ref<HTMLElement | null>(null)
+const configRootRef = ref<HTMLElement | null>(null)
+const isConfigOpen = ref(false)
 const photoLibraryInputRef = ref<HTMLInputElement | null>(null)
 const cameraCaptureInputRef = ref<HTMLInputElement | null>(null)
 const folderPickerInputRef = ref<HTMLInputElement | null>(null)
@@ -1340,6 +1364,7 @@ function toggleComposerExpanded(): void {
 }
 
 function onModelSelect(value: string): void {
+  isConfigOpen.value = false
   emit('update:selected-model', value)
 }
 
@@ -1348,6 +1373,7 @@ function toggleCollaborationMode(): void {
 }
 
 function onReasoningEffortSelect(value: string): void {
+  isConfigOpen.value = false
   emit('update:selected-reasoning-effort', value as ReasoningEffort)
 }
 
@@ -2001,6 +2027,7 @@ function skillSourceBadge(skill: SkillItem): SkillSourceBadge {
 }
 
 function onSkillDropdownToggle(path: string, checked: boolean): void {
+  isConfigOpen.value = false
   const promptPath = promptPathFromOptionValue(path)
   if (promptPath) {
     onPromptDropdownToggle(promptPath)
@@ -2018,12 +2045,13 @@ function onSkillDropdownToggle(path: string, checked: boolean): void {
 }
 
 function onDocumentClick(event: MouseEvent): void {
-  if (!isAttachMenuOpen.value) return
-  const root = attachMenuRootRef.value
-  if (!root) return
-  const target = event.target as Node | null
-  if (!target || root.contains(target)) return
-  isAttachMenuOpen.value = false
+  const target = event.target as Element | null
+  if (!target) return
+  if (isAttachMenuOpen.value && !attachMenuRootRef.value?.contains(target)) isAttachMenuOpen.value = false
+  // The skill search menu is teleported to the owner document.
+  if (isConfigOpen.value && !configRootRef.value?.contains(target) && !target.closest('.search-dropdown-menu-wrap')) {
+    isConfigOpen.value = false
+  }
 }
 
 onMounted(() => {
@@ -2072,6 +2100,7 @@ watch(
       onInputChange()
     }
     lastActiveThreadId = nextThreadId.trim()
+    isConfigOpen.value = false
     isGoalPanelOpen.value = false
     isGoalEditing.value = false
     goalDraft.value = ''
@@ -2403,6 +2432,25 @@ watch(
   @apply relative mt-2 sm:mt-3 flex items-center gap-2 sm:gap-4 overflow-visible pb-px;
 }
 
+.thread-composer-config-trigger {
+  @apply inline-flex min-h-8 min-w-0 items-center gap-1 rounded-2xl bg-zinc-100 px-2 py-1 text-[13px] leading-4 text-zinc-700;
+}
+
+.thread-composer-config.thread-composer-attach-menu {
+  @apply flex max-w-full flex-col;
+}
+
+.thread-composer-config :deep(.composer-dropdown-trigger),
+.thread-composer-config :deep(.search-dropdown-trigger) {
+  @apply min-h-11 w-full rounded-lg px-3;
+}
+
+.thread-composer-config :deep(.composer-dropdown-value),
+.thread-composer-config :deep(.search-dropdown-value) {
+  @apply whitespace-normal text-right;
+  overflow-wrap: anywhere;
+}
+
 .thread-composer-attach {
   @apply relative shrink-0;
 }
@@ -2567,13 +2615,8 @@ watch(
   @apply shrink-1 min-w-0;
 }
 
-.thread-composer-control :deep(.composer-dropdown-value) {
-  @apply truncate;
-}
-
-
 .thread-composer-actions {
-  @apply ml-auto flex min-w-0 items-center gap-2;
+  @apply ml-auto flex shrink-0 items-center gap-2;
 }
 
 .thread-composer-side {
@@ -2610,6 +2653,15 @@ watch(
 
 .thread-composer-stop-spinner {
   @apply h-5 w-5 rounded-full border-2 border-current border-t-transparent animate-spin;
+}
+
+@media (max-width: 767px) {
+  .thread-composer-controls, .thread-composer-actions { @apply gap-1; }
+  .thread-composer-attach-trigger { @apply size-8 text-lg; }
+  .thread-composer-side, .thread-composer-submit, .thread-composer-stop { @apply size-8; }
+  .thread-composer-side-icon, .thread-composer-submit-icon,
+  .thread-composer-stop-icon, .thread-composer-stop-spinner { @apply size-[18px]; }
+  .thread-composer-expand-icon { @apply size-4; }
 }
 
 .thread-composer-hidden-input {

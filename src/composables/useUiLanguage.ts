@@ -201,6 +201,7 @@ const zhCN: Record<string, string> = {
   'Failed to save manual models': '保存手动模型失败',
   'Saving manual models': '正在保存手动模型',
   'Skills': '技能',
+  'Select skill': '选择技能',
   'Search skills...': '搜索技能...',
   'Search skills and prompts...': '搜索技能和提示词...',
   'Thinking': '思考强度',
