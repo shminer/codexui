@@ -104,18 +104,24 @@
         <div v-if="isDragActive" class="thread-composer-drop-overlay" aria-hidden="true">
           <span class="thread-composer-drop-overlay-copy">Drop images or files</span>
         </div>
-        <div v-if="isFileMentionOpen" class="thread-composer-file-mentions">
-          <template v-if="fileMentionSuggestions.length > 0">
+        <div v-if="mention" ref="mentionListRef" class="thread-composer-file-mentions">
+          <template v-if="suggestions.length > 0">
             <button
-              v-for="(item, index) in fileMentionSuggestions"
+              v-for="(item, index) in suggestions"
               :key="item.path"
               class="thread-composer-file-mention-row"
-              :class="{ 'is-active': index === fileMentionHighlightedIndex }"
+              :class="{ 'is-active': index === highlightedIndex }"
+              :aria-current="index === highlightedIndex"
               type="button"
-              @mousedown.prevent="applyFileMention(item)"
+              @mousedown.prevent
+              @click="applyMention(item)"
             >
+              <span v-if="'name' in item" class="min-w-0">
+                <span class="block truncate font-medium">/{{ item.name }}</span>
+                <span v-if="item.description" class="block truncate opacity-70">{{ item.description }}</span>
+              </span>
               <span
-                v-if="getMentionBadgeText(item.path)"
+                v-else-if="getMentionBadgeText(item.path)"
                 class="thread-composer-file-mention-icon-badge"
                 :class="`is-${getMentionBadgeClass(item.path)}`"
               >
@@ -123,13 +129,13 @@
               </span>
               <span v-else-if="isMarkdownFile(item.path)" class="thread-composer-file-mention-icon-markdown">↓</span>
               <IconTablerFilePencil v-else class="thread-composer-file-mention-icon-file" />
-              <span class="thread-composer-file-mention-text">
+              <span v-if="!mention.skill" class="thread-composer-file-mention-text">
                 <span class="thread-composer-file-mention-name">{{ getMentionFileName(item.path) }}</span>
                 <span v-if="getMentionDirName(item.path)" class="thread-composer-file-mention-dir">{{ getMentionDirName(item.path) }}</span>
               </span>
             </button>
           </template>
-          <div v-else class="thread-composer-file-mention-empty">{{ t('No matching files') }}</div>
+          <div v-else class="thread-composer-file-mention-empty">{{ t(mention.skill ? 'No matching skills' : 'No matching files') }}</div>
         </div>
         <textarea
           ref="inputRef"
@@ -138,6 +144,8 @@
           :placeholder="placeholderText"
           :disabled="isInteractionDisabled"
           @input="onInputChange"
+          @click="updateMention"
+          @keyup.left.right.home.end="updateMention"
           @keydown="onInputKeydown"
           @paste="onInputPaste"
         />
@@ -572,6 +580,7 @@ import IconTablerMinimize from '../icons/IconTablerMinimize.vue'
 import IconTablerPlayerStopFilled from '../icons/IconTablerPlayerStopFilled.vue'
 import ComposerDropdown from './ComposerDropdown.vue'
 import ComposerSearchDropdown from './ComposerSearchDropdown.vue'
+import { readComposerMention } from './composerMention'
 import { readComposerSubmitShortcut, resolveComposerSteerAction } from './composerSubmitShortcut'
 
 type SkillSourceBadge = {
@@ -729,11 +738,17 @@ const goalDraft = ref('')
 const goalTokenBudgetDraft = ref<string | number>('')
 const goalClockMs = ref(Date.now())
 let goalClockTimer: ReturnType<typeof setInterval> | null = null
-const mentionStartIndex = ref<number | null>(null)
-const mentionQuery = ref('')
+const mention = ref<ReturnType<typeof readComposerMention>>(null)
+const mentionListRef = ref<HTMLElement | null>(null)
 const fileMentionSuggestions = ref<ComposerFileSuggestion[]>([])
-const isFileMentionOpen = ref(false)
-const fileMentionHighlightedIndex = ref(0)
+const highlightedIndex = ref(0)
+const suggestions = computed<Array<ComposerFileSuggestion | SkillItem>>(() => {
+  if (!mention.value?.skill) return fileMentionSuggestions.value
+  const query = mention.value.query.toLowerCase()
+  return (props.skills ?? []).filter(skill => skill.enabled !== false && (
+    skill.name.toLowerCase().includes(query) || skill.displayName?.toLowerCase().includes(query)
+  ))
+})
 const isComposerExpanded = ref(false)
 const isDraftOverflowing = ref(false)
 let composerOverflowMeasurementQueued = false
@@ -917,7 +932,7 @@ const placeholderText = computed(() =>
     ? t('Select a thread to send a message')
     : isPlanModeWaitingForModel.value
       ? t('Loading models for plan mode...')
-      : t('Type a message... (@ for files)'),
+      : t('Type a message... (@ files, / skills)'),
 )
 const hasSubmitContent = computed(() =>
   draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0,
@@ -1208,7 +1223,7 @@ function onSubmit(mode: 'steer' | 'queue' = 'steer'): void {
   isComposerExpanded.value = false
   folderUploadGroups.value = []
   isAttachMenuOpen.value = false
-  closeFileMention()
+  closeMention()
   if (isAndroid || isMobile.value) {
     inputRef.value?.blur()
     return
@@ -1237,7 +1252,7 @@ function replaceDraftState(payload: ComposerDraftPayload): void {
   attachmentBatchStats.value = null
   pendingAttachmentCount.value = 0
   isAttachMenuOpen.value = false
-  closeFileMention()
+  closeMention()
   attachmentSessionToken += 1
 }
 
@@ -1634,7 +1649,7 @@ function attachIncomingFiles(files: FileList | File[] | null | undefined): void 
   if (normalizedFiles.length === 0) return
   beginAttachmentBatch(normalizedFiles.length)
   isAttachMenuOpen.value = false
-  closeFileMention()
+  closeMention()
   const sessionToken = attachmentSessionToken
   for (const file of normalizedFiles) {
     if (isImageFile(file)) {
@@ -1792,9 +1807,10 @@ function onInputPaste(event: ClipboardEvent): void {
   attachIncomingFiles(imageFiles)
 }
 
-function onInputChange(): void {
+function onInputChange(event?: Event): void {
   queueComposerOverflowMeasurement()
-  updateFileMentionState()
+  if (event && 'isComposing' in event && event.isComposing) return
+  updateMention()
 }
 
 function onInputKeydown(event: KeyboardEvent): void {
@@ -1816,37 +1832,32 @@ function onInputKeydown(event: KeyboardEvent): void {
     }
     return
   }
-  if (isFileMentionOpen.value) {
+  if (mention.value) {
     if (event.key === 'Escape') {
       event.preventDefault()
-      closeFileMention()
+      closeMention()
       return
     }
-    if (event.key === 'ArrowDown') {
+    const size = suggestions.value.length
+    if (size && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault()
-      if (fileMentionSuggestions.value.length > 0) {
-        fileMentionHighlightedIndex.value =
-          (fileMentionHighlightedIndex.value + 1) % fileMentionSuggestions.value.length
-      }
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      highlightedIndex.value = (highlightedIndex.value + step + size) % size
+      void nextTick(() => mentionListRef.value?.children[highlightedIndex.value]?.scrollIntoView({ block: 'nearest' }))
       return
     }
-    if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      if (fileMentionSuggestions.value.length > 0) {
-        const size = fileMentionSuggestions.value.length
-        fileMentionHighlightedIndex.value = (fileMentionHighlightedIndex.value + size - 1) % size
-      }
-      return
-    }
-    if (event.key === 'Enter' || event.key === 'Tab') {
-      event.preventDefault()
-      const selected = fileMentionSuggestions.value[fileMentionHighlightedIndex.value]
+    if (!event.shiftKey && (event.key === 'Enter' || event.key === 'Tab')) {
+      const selected = suggestions.value[highlightedIndex.value]
       if (selected) {
-        applyFileMention(selected)
-      } else {
-        closeFileMention()
+        event.preventDefault()
+        applyMention(selected)
+        return
       }
-      return
+      if (!mention.value.skill) {
+        event.preventDefault()
+        closeMention()
+        return
+      }
     }
   }
 
@@ -1857,71 +1868,58 @@ function onInputKeydown(event: KeyboardEvent): void {
   }
 }
 
-function closeFileMention(): void {
-  isFileMentionOpen.value = false
-  mentionStartIndex.value = null
-  mentionQuery.value = ''
+function closeMention(): void {
+  if (!mention.value) return
+  mention.value = null
+  highlightedIndex.value = 0
   fileMentionSuggestions.value = []
-  fileMentionHighlightedIndex.value = 0
+  if (fileMentionDebounceTimer) clearTimeout(fileMentionDebounceTimer)
 }
 
-function updateFileMentionState(): void {
+function updateMention(): void {
   const input = inputRef.value
-  if (!input) {
-    closeFileMention()
-    return
-  }
-  const cursor = input.selectionStart ?? draft.value.length
-  const beforeCursor = draft.value.slice(0, cursor)
-  const match = beforeCursor.match(/(^|\s)(@[^\s@]*)$/)
-  if (!match) {
-    closeFileMention()
-    return
-  }
-
-  const mentionToken = match[2] ?? ''
-  const mentionOffset = mentionToken.length
-  const startIndex = cursor - mentionOffset
-  mentionStartIndex.value = startIndex
-  mentionQuery.value = mentionToken.slice(1)
-  isFileMentionOpen.value = true
-  void queueFileMentionSearch()
+  const next = input && input.selectionStart === input.selectionEnd ? readComposerMention(draft.value, input.selectionStart) : null
+  if (!next) return closeMention()
+  if (mention.value?.end === next.end && mention.value.query === next.query && mention.value.skill === next.skill) return
+  closeMention()
+  mention.value = next
+  if (!next.skill) queueFileMentionSearch()
+  if (mentionListRef.value) mentionListRef.value.scrollTop = 0
 }
 
-async function queueFileMentionSearch(): Promise<void> {
-  if (!isFileMentionOpen.value) return
+function queueFileMentionSearch(): void {
+  const current = mention.value
   const cwd = (props.cwd ?? '').trim()
+  if (!current || current.skill) return
+  if (fileMentionDebounceTimer) clearTimeout(fileMentionDebounceTimer)
+  const token = ++fileMentionSearchToken
   if (!cwd) {
     fileMentionSuggestions.value = []
     return
   }
-  if (fileMentionDebounceTimer) {
-    clearTimeout(fileMentionDebounceTimer)
-  }
-  const token = ++fileMentionSearchToken
   fileMentionDebounceTimer = setTimeout(async () => {
     try {
-      const rows = await searchComposerFiles(cwd, mentionQuery.value, 20)
-      if (!isFileMentionOpen.value || token !== fileMentionSearchToken) return
-      fileMentionSuggestions.value = rows
-      fileMentionHighlightedIndex.value = 0
+      const rows = await searchComposerFiles(cwd, current.query, 20)
+      if (mention.value === current && token === fileMentionSearchToken) fileMentionSuggestions.value = rows
     } catch {
-      if (!isFileMentionOpen.value || token !== fileMentionSearchToken) return
-      fileMentionSuggestions.value = []
+      if (mention.value === current && token === fileMentionSearchToken) fileMentionSuggestions.value = []
     }
   }, 120)
 }
 
-function applyFileMention(suggestion: ComposerFileSuggestion): void {
+function applyMention(item: ComposerFileSuggestion | SkillItem): void {
+  const current = mention.value
+  if (!current || isInteractionDisabled.value) return
+  const { start, end, skill } = current
   const input = inputRef.value
-  const start = mentionStartIndex.value
-  if (start !== null && input) {
-    const cursor = input.selectionStart ?? draft.value.length
-    draft.value = `${draft.value.slice(0, start)}${draft.value.slice(cursor)}`.trimEnd()
-  }
-  addFileAttachment(suggestion.path)
-  closeFileMention()
-  nextTick(() => input?.focus())
+  draft.value = draft.value.slice(0, start) + draft.value.slice(end)
+  if (skill) onSkillDropdownToggle(item.path, true)
+  else addFileAttachment(item.path)
+  closeMention()
+  void nextTick(() => {
+    input?.focus()
+    input?.setSelectionRange(start, start)
+  })
 }
 
 function hydrateDraft(payload: ComposerDraftPayload): void {
@@ -2047,6 +2045,7 @@ function onSkillDropdownToggle(path: string, checked: boolean): void {
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target as Element | null
   if (!target) return
+  if (mention.value && target !== inputRef.value && !mentionListRef.value?.contains(target)) closeMention()
   if (isAttachMenuOpen.value && !attachMenuRootRef.value?.contains(target)) isAttachMenuOpen.value = false
   // The skill search menu is teleported to the owner document.
   if (isConfigOpen.value && !configRootRef.value?.contains(target) && !target.closest('.search-dropdown-menu-wrap')) {
@@ -2118,14 +2117,7 @@ watch(draft, () => {
   queueComposerOverflowMeasurement()
 })
 
-watch(
-  () => props.cwd,
-  () => {
-    if (isFileMentionOpen.value) {
-      void queueFileMentionSearch()
-    }
-  },
-)
+watch(() => props.cwd, queueFileMentionSearch)
 
 watch(
   inProgressMode,
@@ -2354,6 +2346,10 @@ watch(
 
 .thread-composer-file-mentions {
   @apply absolute left-0 right-0 bottom-[calc(100%+8px)] z-40 max-h-52 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1 shadow-lg;
+}
+
+.thread-composer-input-wrap--expanded .thread-composer-file-mentions {
+  @apply bottom-0 max-h-[45%];
 }
 
 .thread-composer-file-mention-row {

@@ -697,6 +697,10 @@
   @apply text-zinc-300 hover:bg-zinc-700;
 }
 
+:root.dark .thread-composer-file-mention-row.is-active {
+  @apply bg-zinc-700;
+}
+
 :root.dark .thread-composer-file-chip {
   @apply border-zinc-600 bg-zinc-700 text-zinc-300;
 }
