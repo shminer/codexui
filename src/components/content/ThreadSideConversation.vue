@@ -12,7 +12,7 @@
         <div class="side-conversation-handle" aria-hidden="true" />
         <header class="side-conversation-header" @pointerdown="onSideConversationHeaderPointerDown">
           <h2 :id="titleId" class="side-conversation-title">{{ t('Side conversation') }}</h2>
-          <button class="side-conversation-icon-button" type="button" :disabled="isOpening" :aria-label="t('Clear side conversation')" :title="t('Clear side conversation')" @click="confirmClear">
+          <button class="side-conversation-icon-button side-conversation-clear" type="button" :disabled="isOpening" :aria-label="t('Clear side conversation')" :title="t('Clear side conversation')" @click="confirmClear">
             <IconTablerTrash />
           </button>
           <button
@@ -46,7 +46,7 @@
         </header>
 
         <div class="side-conversation-body">
-          <p v-if="historyTruncated" class="side-conversation-history-status" role="status">{{ t('Earlier temporary messages have been cleared') }}</p>
+          <p v-if="historyTruncated && !contextExpired" class="side-conversation-history-status" role="status">{{ t('The server only retains recent messages. Local history is unaffected.') }}</p>
           <p v-if="isOpening" class="side-conversation-status">{{ t('Opening side conversation...') }}</p>
           <ThreadConversation
             v-else-if="visible"
@@ -569,11 +569,13 @@ watch(isMobile, (mobile) => {
 }
 
 .side-conversation-icon-button {
-  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-0 transition disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  @apply focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1;
+  @apply bg-transparent text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900;
 }
 
-.side-conversation-icon-button {
-  @apply bg-transparent text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900;
+.side-conversation-clear:enabled:is(:hover, :focus-visible) {
+  @apply bg-red-50 text-red-700;
 }
 
 .side-conversation-icon-button :deep(svg) {

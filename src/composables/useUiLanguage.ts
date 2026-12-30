@@ -222,7 +222,7 @@ const zhCN: Record<string, string> = {
   'Side conversation': '侧窗聊天',
   'Local side history unavailable': '本地存储不可用，侧窗记录可能无法保存。',
   'Implement plan': '实施计划',
-  'Earlier temporary messages have been cleared': '较早的临时消息已清理',
+  'The server only retains recent messages. Local history is unaffected.': '服务器仅保留近期消息，已保存的本地记录不受影响。',
   'Message preview truncated': '消息预览已截断',
   'Full message source has expired or is still running': '完整消息源已过期或仍在生成',
   'Open side conversation': '打开侧窗聊天',

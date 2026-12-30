@@ -118,7 +118,7 @@
 :root.dark .thread-feature-status, :root.dark .thread-library-link time { color: #a1a1aa; }
 :root.dark .thread-feature-error { color: #fda4af; }
 :root.dark .thread-library-delete { color: #fda4af; }
-:root.dark .thread-library-confirmation { border-color: #3f3f46; }
+:root.dark .thread-library-confirmation { border-color: #3f3f46; color-scheme: dark; }
 :root.dark .thread-library-confirm-delete { background: #9f1239; color: #fff; }
 
 :root.dark {
@@ -524,6 +524,11 @@
   @apply text-zinc-500 hover:text-zinc-200;
 }
 
+:root.dark .side-conversation-clear:enabled:is(:hover, :focus-visible) {
+  @apply bg-red-950/50 text-red-300;
+}
+
+:root.dark .side-conversation-history-status,
 :root.dark .side-conversation-status {
   @apply text-zinc-400;
 }
