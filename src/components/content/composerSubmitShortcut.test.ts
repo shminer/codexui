@@ -57,6 +57,14 @@ describe('main composer steer shortcut wiring', () => {
   })
 })
 
+it('keeps a single draft input and exposes the expand and collapse control in both layouts', async () => {
+  const source = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')
+  expect(source.match(/v-model="draft"/gu)).toHaveLength(1)
+  expect(source).toContain(':aria-expanded="isComposerExpanded"')
+  expect(source).toContain('isComposerExpanded.value || hasWrappedDraft.value || draft.value.includes')
+  expect(source).toContain('@click="toggleComposerExpanded"')
+})
+
 describe('ThreadComposer Goal budget wiring', () => {
   it('accepts a non-negative integer budget and emits null when it is empty', async () => {
     const source = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')

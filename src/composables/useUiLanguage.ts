@@ -476,6 +476,8 @@ const zhCN: Record<string, string> = {
   'Loading models for plan mode...': '正在为规划模式加载模型...',
   'Type a message... (@ files, / skills)': '输入消息...（@ 文件，/ 技能）',
   'Message…': '输入消息…',
+  'Expand composer': '展开输入框',
+  'Exit full screen composer': '收起输入框',
   'No matching skills': '没有匹配的技能',
   'Hide': '隐藏',
   'Terminal': '终端',

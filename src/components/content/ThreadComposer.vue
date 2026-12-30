@@ -141,8 +141,9 @@
         <textarea
           ref="inputRef"
           v-model="draft"
-          :rows="isMobile ? 1 : 2"
+          rows="1"
           class="thread-composer-input"
+          :class="{ 'thread-composer-input--with-toggle': hasExpandedComposerToggle && !selectedSkills.length }"
           :placeholder="placeholderText"
           :disabled="isInteractionDisabled"
           @input="onInputChange"
@@ -155,13 +156,17 @@
           v-if="hasExpandedComposerToggle"
           class="thread-composer-expand"
           type="button"
+          :aria-expanded="isComposerExpanded"
           :aria-label="isComposerExpanded ? t('Exit full screen composer') : t('Expand composer')"
           :title="isComposerExpanded ? t('Exit full screen composer') : t('Expand composer')"
           :disabled="isInteractionDisabled"
+          @mousedown.prevent
           @click="toggleComposerExpanded"
         >
-          <IconTablerMinimize v-if="isComposerExpanded" class="thread-composer-expand-icon" />
-          <IconTablerMaximize v-else class="thread-composer-expand-icon" />
+          <svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path v-if="isComposerExpanded" d="M14.5 1.5 9.5 6.5m0-5v5h5M1.5 14.5l5-5m-5 0h5v5" />
+            <path v-else d="M9.5 6.5l5-5m-5 0h5v5M6.5 9.5l-5 5m0-5v5h5" />
+          </svg>
         </button>
       </div>
 
@@ -576,8 +581,6 @@ import IconTablerChevronDown from '../icons/IconTablerChevronDown.vue'
 import IconTablerFilePencil from '../icons/IconTablerFilePencil.vue'
 import IconTablerFolder from '../icons/IconTablerFolder.vue'
 import IconTablerLayoutSidebar from '../icons/IconTablerLayoutSidebar.vue'
-import IconTablerMaximize from '../icons/IconTablerMaximize.vue'
-import IconTablerMinimize from '../icons/IconTablerMinimize.vue'
 import IconTablerPlayerStopFilled from '../icons/IconTablerPlayerStopFilled.vue'
 import ComposerDropdown from './ComposerDropdown.vue'
 import ComposerSearchDropdown from './ComposerSearchDropdown.vue'
@@ -751,7 +754,7 @@ const suggestions = computed<Array<ComposerFileSuggestion | SkillItem>>(() => {
   ))
 })
 const isComposerExpanded = ref(false)
-const isDraftOverflowing = ref(false)
+const hasWrappedDraft = ref(false)
 let composerOverflowMeasurementQueued = false
 const draftGeneration = ref(0)
 let fileMentionSearchToken = 0
@@ -938,9 +941,8 @@ const placeholderText = computed(() =>
 const hasSubmitContent = computed(() =>
   draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0,
 )
-const draftLineCount = computed(() => draft.value.split('\n').length)
 const hasExpandedComposerToggle = computed(() =>
-  isComposerExpanded.value || draftLineCount.value >= 6 || isDraftOverflowing.value,
+  isComposerExpanded.value || hasWrappedDraft.value || draft.value.includes('\n'),
 )
 const quotaSummaryText = computed(() => buildQuotaSummaryText(props.codexQuota ?? null))
 const quotaWeeklyRefreshText = computed(() => '')
@@ -1356,11 +1358,14 @@ function onInterrupt(): void {
 
 function updateComposerOverflowState(): void {
   const input = inputRef.value
-  if (!input) {
-    isDraftOverflowing.value = false
-    return
+  if (!input) return
+  if (!CSS.supports('field-sizing', 'content')) {
+    input.style.height = ''
+    if (!isComposerExpanded.value) input.style.height = `${input.scrollHeight}px`
   }
-  isDraftOverflowing.value = input.scrollHeight > input.clientHeight + 2
+  if (isComposerExpanded.value) return
+  // One line plus padding is 40–44px, two lines are 64px.
+  hasWrappedDraft.value = draft.value.length > 0 && input.scrollHeight > 48
 }
 
 function queueComposerOverflowMeasurement(): void {
@@ -1376,7 +1381,12 @@ function toggleComposerExpanded(): void {
   if (isInteractionDisabled.value) return
   isComposerExpanded.value = !isComposerExpanded.value
   queueComposerOverflowMeasurement()
-  void nextTick(() => inputRef.value?.focus())
+  void nextTick(() => {
+    const input = inputRef.value
+    if (!input) return
+    input.focus({ preventScroll: true })
+    if (input.selectionStart === input.value.length) input.scrollTop = input.scrollHeight
+  })
 }
 
 function onModelSelect(value: string): void {
@@ -2076,11 +2086,13 @@ onBeforeUnmount(() => {
 watch(() => props.ownerDocument ?? document, (owner, _previous, onCleanup) => {
   const ownerWindow = owner.defaultView
   owner.addEventListener('click', onDocumentClick, true)
+  ownerWindow?.addEventListener('resize', queueComposerOverflowMeasurement)
   ownerWindow?.addEventListener('drop', onWindowDragCleanup)
   ownerWindow?.addEventListener('dragend', onWindowDragCleanup)
   ownerWindow?.addEventListener('blur', onWindowDragCleanup)
   onCleanup(() => {
     owner.removeEventListener('click', onDocumentClick, true)
+    ownerWindow?.removeEventListener('resize', queueComposerOverflowMeasurement)
     ownerWindow?.removeEventListener('drop', onWindowDragCleanup)
     ownerWindow?.removeEventListener('dragend', onWindowDragCleanup)
     ownerWindow?.removeEventListener('blur', onWindowDragCleanup)
@@ -2114,9 +2126,7 @@ watch([draft, selectedImages, fileAttachments, selectedSkills], () => {
   persistDraftForThread(lastActiveThreadId, getCurrentDraftPayload())
 }, { deep: true })
 
-watch(draft, () => {
-  queueComposerOverflowMeasurement()
-})
+watch(draft, queueComposerOverflowMeasurement)
 
 watch(() => props.cwd, queueFileMentionSearch)
 
@@ -2200,6 +2210,10 @@ watch(
 
 .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-shell {
   @apply mx-auto flex min-h-0 w-full max-w-[min(var(--chat-column-max,72rem),100%)] flex-1 flex-col shadow-2xl;
+}
+
+.thread-composer-shell:has(.thread-composer-input-wrap--expanded) > :is(.thread-composer-attachments, .thread-composer-folder-chips, .thread-composer-file-chips, .thread-composer-skill-chips) {
+  @apply max-h-[16%] overflow-y-auto;
 }
 
 .thread-composer-shell--drag-active {
@@ -2402,11 +2416,13 @@ watch(
 }
 
 .thread-composer-input {
-  @apply block w-full min-w-0 min-h-10 sm:min-h-11 max-h-40 rounded-xl border-0 bg-transparent px-1 py-2 pr-10 text-sm leading-6 text-zinc-900 outline-none resize-none overflow-y-auto;
+  @apply block w-full min-w-0 min-h-10 sm:min-h-11 max-h-40 rounded-xl border-0 bg-transparent px-1 py-2 text-sm leading-6 text-zinc-900 outline-none resize-none overflow-y-auto;
+  field-sizing: content;
 }
 
 .thread-composer-input-wrap--expanded .thread-composer-input {
-  @apply h-full max-h-none pr-12 text-base leading-6;
+  @apply h-full min-h-0 max-h-none text-base leading-6;
+  field-sizing: fixed;
 }
 
 .thread-composer-input:focus {
@@ -2418,11 +2434,15 @@ watch(
 }
 
 .thread-composer-expand {
-  @apply absolute right-0.5 top-0.5 inline-flex h-8 w-8 items-center justify-center rounded-full border-0 bg-zinc-100 text-zinc-500 shadow-sm transition hover:bg-zinc-200 hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-400;
+  @apply absolute -right-0.5 top-0.5 inline-flex size-9 items-center justify-center rounded-full border-0 bg-transparent text-zinc-600 transition-colors active:bg-zinc-100 focus-visible:ring-2 focus-visible:ring-blue-500 disabled:text-zinc-400;
 }
 
-.thread-composer-expand-icon {
-  @apply h-[18px] w-[18px];
+.thread-composer-skill-chips:has(+ .thread-composer-input-wrap .thread-composer-expand) {
+  @apply mb-0 min-h-9 items-center pr-10;
+}
+
+.thread-composer-skill-chips + .thread-composer-input-wrap .thread-composer-expand {
+  top: -2.25rem;
 }
 
 .thread-composer-controls {
@@ -2454,7 +2474,7 @@ watch(
 }
 
 .thread-composer-attach {
-  @apply relative shrink-0;
+  @apply relative flex shrink-0;
 }
 
 .thread-composer-attach-trigger {
@@ -2663,12 +2683,10 @@ watch(
   .thread-composer-side, .thread-composer-submit, .thread-composer-stop { @apply size-8; }
   .thread-composer-side-icon, .thread-composer-submit-icon,
   .thread-composer-stop-icon, .thread-composer-stop-spinner { @apply size-[18px]; }
-  .thread-composer-expand-icon { @apply size-4; }
 }
 
 .thread-composer-shell--compact .thread-composer-input {
   @apply px-1.5;
-  field-sizing: content;
   max-height: min(8rem, var(--visual-viewport-height, 100dvh) * 0.32);
 }
 
@@ -2676,7 +2694,7 @@ watch(
   max-height: min(13rem, var(--visual-viewport-height, 100dvh) * 0.4);
 }
 
-.thread-composer-shell--compact .thread-composer-input:has(+ .thread-composer-expand) {
+.thread-composer-input-wrap .thread-composer-input--with-toggle {
   @apply pr-10;
 }
 

@@ -30,7 +30,7 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 - Light-theme and dark-theme controls remain readable and do not overlap.
 - 手机正文独占一行，工具栏从左到右为加号、模型与思考强度组合按钮、侧窗、发送或停止按钮。长模型名不挤出右侧按钮，键盘弹出时技能搜索框可见，长候选列表可滚动。
 - 桌面保留上方输入和底部工具栏，组合菜单与手机一致。切换布局和全屏时草稿、技能与参数不丢失，技能不重复添加，所有按钮均在边框内。
-- 手机主对话底栏和队列铺满左右两侧，只有顶部细分隔线，无外框、阴影或横向滚动。两侧按钮保留安全间距，侧窗和全屏编辑仍使用原有边距。
+- 手机主对话底栏和队列铺满左右两侧，只有顶部细分隔线，无外框、阴影或横向滚动。侧窗保留原有边距，手机主对话全屏编辑的工具栏保持可见。
 
 #### Rollback/Cleanup
 - Remove any disposable queued messages or test skill selections from the thread.

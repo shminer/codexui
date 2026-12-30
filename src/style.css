@@ -394,6 +394,22 @@
   @apply rounded-none border-x-0;
 }
 
+@media (max-width: 767px) {
+  /* The main column already follows the visible viewport above the keyboard. */
+  .composer-with-queue > .thread-composer:has(.thread-composer-input-wrap--expanded) {
+    @apply absolute inset-0 z-[251] p-0;
+  }
+
+  .composer-with-queue > .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-shell {
+    @apply max-w-none rounded-none border-0 px-2 pt-1 shadow-none;
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-status-row {
+    display: none;
+  }
+}
+
 :root.dark .thread-composer-shell {
   @apply border-zinc-700 bg-zinc-800;
 }
@@ -440,7 +456,7 @@
 }
 
 :root.dark .thread-composer-expand {
-  @apply bg-zinc-700 text-zinc-300 hover:bg-zinc-600 hover:text-white;
+  @apply text-zinc-300 active:bg-zinc-700;
 }
 
 :root.dark .thread-composer-input-wrap--drag-active {
