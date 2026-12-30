@@ -2195,7 +2195,7 @@ watch(
 }
 
 .thread-composer-shell {
-  @apply relative rounded-2xl border border-zinc-300 bg-white p-2 sm:p-3 shadow-sm;
+  @apply relative rounded-2xl border border-zinc-200 bg-white p-2 sm:p-3 transition-colors focus-within:border-zinc-400;
 }
 
 .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-shell {
@@ -2402,7 +2402,7 @@ watch(
 }
 
 .thread-composer-input {
-  @apply w-full min-w-0 min-h-10 sm:min-h-11 max-h-40 rounded-xl border-0 bg-transparent px-1 py-2 pr-10 text-sm text-zinc-900 outline-none transition resize-none overflow-y-auto;
+  @apply block w-full min-w-0 min-h-10 sm:min-h-11 max-h-40 rounded-xl border-0 bg-transparent px-1 py-2 pr-10 text-sm leading-6 text-zinc-900 outline-none resize-none overflow-y-auto;
 }
 
 .thread-composer-input-wrap--expanded .thread-composer-input {
@@ -2426,7 +2426,7 @@ watch(
 }
 
 .thread-composer-controls {
-  @apply relative mt-2 sm:mt-3 flex items-center gap-2 sm:gap-4 overflow-visible pb-px;
+  @apply relative mt-2 flex items-center gap-2 overflow-visible pb-px;
 }
 
 .thread-composer-settings {
@@ -2434,7 +2434,7 @@ watch(
 }
 
 .thread-composer-config-trigger {
-  @apply inline-flex min-h-8 min-w-0 items-center gap-1 rounded-2xl bg-zinc-100 px-2 py-1 text-[13px] leading-4 text-zinc-700;
+  @apply inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-2xl bg-zinc-100 px-2.5 py-1 text-[13px] leading-4 text-zinc-700 hover:bg-zinc-200;
 }
 
 .thread-composer-config.thread-composer-attach-menu {
@@ -2622,11 +2622,11 @@ watch(
 }
 
 .thread-composer-side {
-  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-0 bg-zinc-100 text-zinc-600 transition hover:bg-zinc-200 hover:text-zinc-900 disabled:cursor-not-allowed disabled:text-zinc-400;
+  @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-0 bg-blue-50 text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:text-zinc-400;
 }
 
 .thread-composer-side--active {
-  @apply bg-zinc-200 text-zinc-900;
+  @apply bg-blue-100 disabled:text-blue-700;
 }
 
 .thread-composer-side-icon {
@@ -2658,7 +2658,7 @@ watch(
 }
 
 @media (max-width: 767px) {
-  .thread-composer-controls, .thread-composer-actions { @apply gap-1; }
+  .thread-composer-controls { @apply mt-1 gap-1.5; }
   .thread-composer-attach-trigger { @apply size-8 text-lg; }
   .thread-composer-side, .thread-composer-submit, .thread-composer-stop { @apply size-8; }
   .thread-composer-side-icon, .thread-composer-submit-icon,
@@ -2666,61 +2666,18 @@ watch(
   .thread-composer-expand-icon { @apply size-4; }
 }
 
-.thread-composer-shell--compact {
-  @apply grid items-end gap-x-1.5 gap-y-1;
-  grid-template-columns: 2rem minmax(0, 1fr) 2rem;
-}
-
-.thread-composer-shell--compact :is(.thread-composer-controls, .thread-composer-actions) {
-  display: contents;
-}
-
-.thread-composer-shell--compact .thread-composer-settings {
-  grid-area: 1 / 1 / 2 / 3;
-}
-
-.thread-composer-shell--compact .thread-composer-side {
-  grid-area: 1 / 3;
-  background: transparent;
-}
-
-.thread-composer-shell--compact .thread-composer-config-trigger {
-  @apply bg-transparent px-1;
-}
-
-.thread-composer-shell--compact > :is(.thread-composer-attachments, .thread-composer-file-chips, .thread-composer-folder-chips, .thread-composer-skill-chips) {
-  @apply col-span-full mb-0 min-w-0;
-}
-
-.thread-composer-shell--compact .thread-composer-attach {
-  @apply col-start-1 mb-1 flex;
-}
-
-.thread-composer-shell--compact .thread-composer-attach-trigger {
-  @apply rounded-full border border-zinc-300;
-}
-
-.thread-composer-shell--compact .thread-composer-input-wrap {
-  @apply order-1 col-start-2 min-w-0 rounded-xl bg-zinc-100;
-}
-
 .thread-composer-shell--compact .thread-composer-input {
-  @apply block px-3 leading-6;
+  @apply px-1.5;
   field-sizing: content;
   max-height: min(8rem, var(--visual-viewport-height, 100dvh) * 0.32);
 }
 
 .thread-composer-shell--compact .thread-composer-file-mentions {
-  inset-inline: -2.375rem;
   max-height: min(13rem, var(--visual-viewport-height, 100dvh) * 0.4);
 }
 
 .thread-composer-shell--compact .thread-composer-input:has(+ .thread-composer-expand) {
   @apply pr-10;
-}
-
-.thread-composer-shell--compact :is(.thread-composer-submit, .thread-composer-stop) {
-  @apply order-2 col-start-3 mb-1;
 }
 
 .thread-composer-hidden-input {
