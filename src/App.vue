@@ -1193,7 +1193,8 @@
     :in-progress-submit-mode="inProgressSendMode"
     :send-with-enter="sendWithEnter"
     @minimize="hideSideConversation"
-    @end="endSideConversation"
+    @clear="clearSideConversation"
+    @restart="restartSideContext"
     @update:selected-collaboration-mode="setSideConversationCollaborationMode"
     @update:selected-model="setSideConversationModel"
     @update:selected-reasoning-effort="setSideConversationReasoningEffort"
@@ -1551,7 +1552,8 @@ const {
   interruptSelectedThreadTurn,
   openSideConversation,
   hideSideConversation,
-  endSideConversation,
+  clearSideConversation,
+  restartSideContext,
   setSideConversationModel,
   setSideConversationReasoningEffort,
   setSideConversationCollaborationMode,

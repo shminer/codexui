@@ -12,6 +12,9 @@
         <div class="side-conversation-handle" aria-hidden="true" />
         <header class="side-conversation-header" @pointerdown="onSideConversationHeaderPointerDown">
           <h2 :id="titleId" class="side-conversation-title">{{ t('Side conversation') }}</h2>
+          <button class="side-conversation-icon-button" type="button" :disabled="isOpening" :aria-label="t('Clear side conversation')" :title="t('Clear side conversation')" @click="confirmClear">
+            <IconTablerTrash />
+          </button>
           <button
             v-if="!popupTarget"
             class="side-conversation-icon-button"
@@ -34,9 +37,9 @@
           <button
             class="side-conversation-icon-button"
             type="button"
-            :aria-label="t('End side conversation')"
-            :title="t('End side conversation')"
-            @click="emit('end')"
+            :aria-label="t('Close')"
+            :title="t('Close')"
+            @click="minimize"
           >
             <IconTablerX />
           </button>
@@ -76,6 +79,10 @@
           />
         </div>
 
+        <p v-if="contextExpired" class="side-conversation-error" role="status">
+          {{ t('History restored. The previous context has expired.') }}
+          <button type="button" class="underline" @click="emit('restart')">{{ t('Start new context') }}</button>
+        </p>
         <p v-if="error" class="side-conversation-error" role="alert">{{ error }}</p>
 
         <ThreadPendingRequestPanel
@@ -91,7 +98,7 @@
           <ThreadComposer
             v-show="!$slots.question"
             ref="composerRef"
-            :active-thread-id="threadId"
+            :active-thread-id="threadId || 'side:new'"
             :owner-document="popupTarget?.ownerDocument"
             :persist-draft="false"
             :initial-draft="initialDraft"
@@ -117,7 +124,7 @@
             :has-queue-above="queuedMessages.length > 0"
             :send-with-enter="sendWithEnter"
             :in-progress-submit-mode="inProgressSubmitMode"
-            :disabled="isOpening || !threadId || contextExpired"
+            :disabled="isOpening || contextExpired"
             @submit="emit('send', $event)"
             @steer-first-queued-message="emit('steer-first-queued-message')"
             @interrupt="emit('interrupt')"
@@ -168,6 +175,7 @@ import { useUiLanguage } from '../../composables/useUiLanguage'
 import IconTablerMaximize from '../icons/IconTablerMaximize.vue'
 import IconTablerMinimize from '../icons/IconTablerMinimize.vue'
 import IconTablerX from '../icons/IconTablerX.vue'
+import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import QueuedMessages from './QueuedMessages.vue'
 import ThreadConversation from './ThreadConversation.vue'
 import ThreadComposer, { type ComposerDraftPayload, type SubmitPayload, type ThreadComposerExposed } from './ThreadComposer.vue'
@@ -236,7 +244,8 @@ const emit = defineEmits<{
   'draft-change': [payload: ComposerDraftPayload]
   'reading-history-change': [reading: boolean]
   minimize: []
-  end: []
+  clear: []
+  restart: []
   send: [payload: SubmitPayload]
   interrupt: []
   'implement-plan': [payload: { turnId: string }]
@@ -273,6 +282,11 @@ function closePopup(): void {
   const opened = popupWindow
   returnFromPopup()
   opened?.close()
+}
+
+function confirmClear(): void {
+  const message = props.isTurnInProgress ? t('Stop the task and clear this side conversation?') : t('Clear this side conversation and its draft, queue and context?')
+  if ((popupWindow ?? window).confirm(message)) emit('clear')
 }
 
 function minimize(): void {

@@ -7560,9 +7560,10 @@ export function useDesktopState() {
   ): Promise<void> {
     const normalizedParentThreadId = parentThreadId.trim()
     if (!normalizedParentThreadId) return
-    if (isSideConversationOpen.value) {
+    if (isSideConversationOpen.value && !fresh) {
       if (sideConversationParentThreadId.value === normalizedParentThreadId) {
         isSideConversationVisible.value = true
+        try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
         if (!historyWindowThreadIds.has(sideConversationThreadId.value)) {
           void loadSideConversationWindow('latest').catch(() => undefined)
         }
@@ -7580,7 +7581,9 @@ export function useDesktopState() {
       normalizedParentThreadId,
     )
     sideConversationParentThreadId.value = normalizedParentThreadId
-    try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
+    if (typeof indexedDB !== 'undefined') {
+      try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
+    }
     isSideConversationVisible.value = true
     sideConversationError.value = ''
     isSideConversationOpening.value = true
@@ -7683,6 +7686,9 @@ export function useDesktopState() {
     collaborationModeOverride?: CollaborationModeKind,
     queuedMessageToRestore?: QueuedMessage,
   ): Promise<void> {
+    if (isSideConversationOpen.value && !sideConversationThreadId.value && !isSideConversationOpening.value) {
+      await restartSideContext()
+    }
     const threadId = sideConversationThreadId.value
     const sendEpoch = sideConversationEpoch
     if (sideContextExpired.value || isSideConversationOpening.value) return
@@ -7899,6 +7905,55 @@ export function useDesktopState() {
 
   function endSideConversation(): void {
     discardSideConversationInBackground()
+  }
+
+  function resetVisibleSide() {
+    const parent = sideConversationParentThreadId.value
+    const visible = isSideConversationVisible.value
+    const model = sideConversationModelId.value
+    const mode = sideConversationCollaborationMode.value
+    const effort = sideConversationReasoningEffort.value
+    sideConversationEpoch++
+    sideHistory.detach()
+    resetSideConversationState()
+    sideConversationParentThreadId.value = parent
+    isSideConversationVisible.value = visible
+    sideConversationModelId.value = model
+    sideConversationReasoningEffort.value = effort
+    sideConversationCollaborationMode.value = mode
+  }
+  sideHistory.onClear(resetVisibleSide)
+
+  async function clearSideConversation() {
+    if (isSideConversationOpening.value) return
+    const epoch = sideConversationEpoch
+    const thread = sideConversationThreadId.value
+    if (isSideConversationInProgress.value) await interruptSideConversationTurn()
+    if (epoch !== sideConversationEpoch || isSideConversationInProgress.value) return
+    try {
+      await sideHistory.clear()
+      if (epoch !== sideConversationEpoch) return
+      const requests = [...sideConversationServerRequests.value]
+      resetVisibleSide()
+      await Promise.allSettled(requests.map(rejectSideConversationServerRequest))
+      if (thread) await discardSideConversationThreadInBackground(thread)
+    } catch (error) {
+      if (epoch === sideConversationEpoch) sideConversationError.value = String(error)
+    }
+  }
+
+  async function restartSideContext() {
+    if (isSideConversationOpening.value) return
+    const parent = sideConversationParentThreadId.value
+    const old = sideConversationThreadId.value
+    if (old) {
+      rememberDiscardedSideConversationThread(old)
+      clearSideConversationThreadState(old)
+      void discardSideConversationThreadInBackground(old)
+    }
+    sideContextExpired.value = false
+    sideConversationThreadId.value = ''
+    await openSideConversation(parent, sideConversationModelId.value, sideConversationReasoningEffort.value || undefined, true)
   }
 
   async function sendMessageToSelectedThread(
@@ -8997,6 +9052,8 @@ export function useDesktopState() {
     openSideConversation,
     hideSideConversation,
     endSideConversation,
+    clearSideConversation,
+    restartSideContext,
     setSideConversationModel,
     setSideConversationReasoningEffort,
     setSideConversationCollaborationMode,
