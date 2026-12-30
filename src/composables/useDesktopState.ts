@@ -1938,7 +1938,9 @@ export function useDesktopState() {
   let sideConversationQueueWaitingForSpeed = false
   const isSideConversationVisible = ref(false)
   const sideConversationError = ref('')
-  const sideConversationHistoryError = ref('')
+  const sideSummaryError = ref('')
+  const sidePageError = ref<{ direction: 'older' | 'newer' | 'latest'; message: string }>()
+  const sideConversationHistoryError = computed(() => sideSummaryError.value || sidePageError.value?.message || '')
   const isSideConversationOpening = ref(false)
   const sideConversationModelId = ref('')
   const sideConversationReasoningEffort = ref<ReasoningEffort | ''>('')
@@ -6383,6 +6385,7 @@ export function useDesktopState() {
         const lifecycleRevision = threadLifecycleRevisionByThreadId.get(threadId) ?? 0
         const summary = await getThreadSummary(threadId)
         if (!isKnownSideConversationThread(threadId) || (threadBodyGeneration.get(threadId) ?? 0) !== bodyGeneration) return
+        sideSummaryError.value = ''
         if (observedTurnId === activeTurnIdByThreadId.value[threadId] && lifecycleRevision === (threadLifecycleRevisionByThreadId.get(threadId) ?? 0) && !sideConversationPendingTurnStarts.size) {
           setThreadInProgress(threadId, summary.inProgress)
           if (!summary.inProgress) {
@@ -6593,10 +6596,11 @@ export function useDesktopState() {
             || (unknownError instanceof CodexApiError && (unknownError.status === 404 || unknownError.status === 410))) {
             setThreadInProgress(threadId, false)
             sideContextExpired.value = true
-            sideConversationHistoryError.value = ''
+            sideSummaryError.value = ''
+            sidePageError.value = undefined
             return
           }
-          sideConversationHistoryError.value = message
+          sideSummaryError.value = message
           throw unknownError
         }
         setTurnErrorForThread(threadId, message, { transient: true })
@@ -6669,6 +6673,18 @@ export function useDesktopState() {
     }
   }
 
+  async function retrySideConversationSync(): Promise<void> {
+    const threadId = sideConversationThreadId.value
+    try {
+      if (sideSummaryError.value) await loadMessages(threadId, { silent: true, force: true }, false)
+      if (threadId === sideConversationThreadId.value && sidePageError.value) {
+        await loadSideConversationWindow(sidePageError.value.direction)
+      }
+    } catch {
+      // Each loader keeps its own error until that request succeeds.
+    }
+  }
+
   function loadSideConversationWindow(direction: 'older' | 'newer' | 'latest'): Promise<void> {
     const threadId = sideConversationThreadId.value
     if (!threadId || sideContextExpired.value) return Promise.resolve()
@@ -6726,7 +6742,7 @@ export function useDesktopState() {
           activeTurnIdByThreadId.value = { ...activeTurnIdByThreadId.value, [threadId]: page.activeTurnId }
           setThreadInProgress(threadId, true)
         }
-        sideConversationHistoryError.value = ''
+        if (latest || sidePageError.value?.direction === direction) sidePageError.value = undefined
         const previous = persistedMessagesByThreadId.value[threadId] ?? []
         if (latest || direction === 'newer') observeHistorySnapshotChanges(threadId, page.messages)
         const resetHistory = latest && changedHistoryThreadIds.has(threadId)
@@ -6775,16 +6791,19 @@ export function useDesktopState() {
           sideConversationHistoryTruncated.value = true
           hasMoreOlderMessagesByThreadId.value = { ...hasMoreOlderMessagesByThreadId.value, [threadId]: false }
           hasMoreNewerMessagesByThreadId.value = { ...hasMoreNewerMessagesByThreadId.value, [threadId]: false }
+          sidePageError.value = undefined
           if (latest) {
-            const recovered = await loadMessages(threadId, { silent: true, force: true }, false).then(() => true, () => false)
+            await loadMessages(threadId, { silent: true, force: true }, false)
             if (!current() || sideContextExpired.value) return
-            if (recovered && (isSideConversationOpening.value || (sideConversationHistoryError.value && !historyWindowThreadIds.has(threadId)))) {
-              sideConversationHistoryError.value = ''
-              return
-            }
+            if (isSideConversationOpening.value) return
           }
+          // A lost page cannot satisfy a caller waiting for a specific history window.
+          throw cause
         }
-        sideConversationHistoryError.value = cause instanceof Error ? cause.message : 'Failed to load temporary conversation history'
+        sidePageError.value = {
+          direction: latest ? 'latest' : direction,
+          message: cause instanceof Error ? cause.message : 'Failed to load temporary conversation history',
+        }
         throw cause
       } finally {
         if (current()) loading.value = omitKey(loading.value, threadId)
@@ -7474,7 +7493,8 @@ export function useDesktopState() {
     sideConversationQueueWaitingForSpeed = false
     isSideConversationVisible.value = false
     sideConversationError.value = ''
-    sideConversationHistoryError.value = ''
+    sideSummaryError.value = ''
+    sidePageError.value = undefined
     sideConversationModelId.value = ''
     sideConversationReasoningEffort.value = ''
     sideConversationCollaborationMode.value = 'default'
@@ -8942,6 +8962,7 @@ export function useDesktopState() {
     sideConversationServerRequests,
     sideConversationError,
     sideConversationHistoryError,
+    retrySideConversationSync,
     sideContextExpired,
     sideDraft,
     sideStorageFailed: sideHistory.failed,

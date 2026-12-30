@@ -85,7 +85,7 @@
         </p>
         <p v-else-if="historyUnavailable && !error" class="side-conversation-history-status" role="status">
           {{ t('Side conversation history could not be synced.') }}
-          <button type="button" class="underline" :disabled="isOpening || loadingNewer" @click="loadLatestMessages(threadId).catch(() => undefined)">{{ t('Retry') }}</button>
+          <button type="button" class="underline" :disabled="isOpening || loadingOlder || loadingNewer" @click="emit('retry-sync')">{{ t('Retry') }}</button>
         </p>
         <p v-if="error" class="side-conversation-error" role="alert">{{ error }}</p>
 
@@ -252,6 +252,7 @@ const emit = defineEmits<{
   minimize: []
   clear: []
   restart: []
+  'retry-sync': []
   send: [payload: SubmitPayload]
   interrupt: []
   'implement-plan': [payload: { turnId: string }]

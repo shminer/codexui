@@ -1196,6 +1196,7 @@
     @minimize="hideSideConversation"
     @clear="clearSideConversation"
     @restart="restartSideContext"
+    @retry-sync="retrySideConversationSync"
     @update:selected-collaboration-mode="setSideConversationCollaborationMode"
     @update:selected-model="setSideConversationModel"
     @update:selected-reasoning-effort="setSideConversationReasoningEffort"
@@ -1492,6 +1493,7 @@ const {
   sideStorageFailed,
   sideDraft,
   sideConversationHistoryError,
+  retrySideConversationSync,
   isSideConversationOpen,
   isSideConversationVisible,
   isSideConversationOpening,
