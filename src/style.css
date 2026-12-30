@@ -363,11 +363,11 @@
   @apply text-zinc-200;
 }
 
-.thread-row-time[data-age="recent"] { color: #92400e; }
+.thread-row-time[data-age="recent"] { color: #854d0e; }
 .thread-row-time[data-age="hour"] { color: #9a3412; }
 .thread-row-time[data-age="day"] { color: #6b4e91; }
 .thread-row-time[data-age="week"] { color: #52525b; }
-.thread-row-time[data-age="older"] { color: #71717a; }
+.thread-row-time[data-age="older"] { color: #60606b; }
 :root.dark .thread-row-time[data-age="recent"] { color: #fcd34d; }
 :root.dark .thread-row-time[data-age="hour"] { color: #fdba74; }
 :root.dark .thread-row-time[data-age="day"] { color: #c4b5db; }
