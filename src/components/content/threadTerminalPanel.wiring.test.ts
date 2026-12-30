@@ -15,6 +15,8 @@ describe('ThreadTerminalPanel floating terminal wiring', () => {
     expect(source).toContain('ctrlShortcutArmed.value = false')
     expect(source).toContain('terminalCtrlKeyboardInput(data)')
     expect(source).toContain('terminalVirtualKeyInput(key, false)')
+    expect(source).toContain("terminal.buffer.active.type === 'normal' && !ctrlShortcutArmed.value")
+    expect(source).toContain("terminal.scrollPages(key === 'pageUp' ? -1 : 1)")
     expect(source).toContain('lastResizedTerminalGrid')
     expect(source).toContain('setPointerCapture(event.pointerId)')
     expect(source).toContain('lostpointercapture')

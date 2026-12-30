@@ -59,10 +59,10 @@
           Esc
         </button>
         <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('pageUp')">
-          PgUp
+          <IconTablerArrowUp class="size-4 md:hidden" /> PgUp
         </button>
         <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('pageDown')">
-          PgDn
+          <IconTablerArrowUp class="size-4 rotate-180 md:hidden" /> PgDn
         </button>
         <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow left" title="Arrow left" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowLeft')">
           <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-left" />
@@ -507,6 +507,14 @@ function toggleCtrlShortcut(): void {
 
 function onVirtualTerminalKey(key: TerminalVirtualKey): void {
   if (isTerminalInputUnavailable.value) return
+  if (terminal && (key === 'pageUp' || key === 'pageDown') && window.innerWidth < 768) {
+    if (terminal.buffer.active.type === 'normal' && !ctrlShortcutArmed.value) {
+      terminal.scrollPages(key === 'pageUp' ? -1 : 1)
+      return
+    }
+    // Ctrl also lets normal-buffer terminal programs receive the native page key.
+    ctrlShortcutArmed.value = false
+  }
   const data = terminalVirtualKeyInput(key, false)
   terminal?.focus()
   sendTerminalInput(data, t('Terminal input failed'))
@@ -985,6 +993,14 @@ function readString(value: unknown): string {
 }
 
 @media (max-width: 767px) {
+  .thread-terminal-shortcut {
+    @apply h-10 min-w-10 gap-1 touch-manipulation;
+  }
+
+  .thread-terminal-shortcuts {
+    @apply gap-1.5 pr-10;
+  }
+
   .thread-terminal-header {
     @apply px-1.5;
   }
