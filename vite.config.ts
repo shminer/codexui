@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { createCodexBridgeMiddleware } from "./src/server/codexAppServerBridge";
+import { sendFileDownload } from "./src/server/fileDownload";
 import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from "./src/server/localBrowseUi";
 import { encodeLocalPathForUrl } from "./src/pathUtils";
 import tailwindcss from "@tailwindcss/vite";
@@ -201,7 +202,7 @@ export default defineConfig({
           });
           stream.pipe(res);
         });
-        server.middlewares.use((req, res, next) => {
+        server.middlewares.use(async (req, res, next) => {
           if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) return next();
           const url = new URL(req.url, "http://localhost");
           if (url.pathname !== "/codex-local-file") return next();
@@ -214,6 +215,10 @@ export default defineConfig({
             return;
           }
 
+          if (url.searchParams.get("download") === "1") {
+            await sendFileDownload(res, localPath, localPath);
+            return;
+          }
           res.statusCode = 200;
           res.setHeader("Cache-Control", "private, no-store");
           res.setHeader("Content-Disposition", "inline");

@@ -6,6 +6,7 @@ import { writeFile, stat } from 'node:fs/promises'
 import express, { type Express } from 'express'
 import { createCodexBridgeMiddleware } from './codexAppServerBridge.js'
 import { createAuthSession } from './authMiddleware.js'
+import { sendFileDownload } from './fileDownload.js'
 import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from './localBrowseUi.js'
 import { encodeLocalPathForUrl } from '../pathUtils.js'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -115,6 +116,10 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
       return
     }
 
+    if (req.query.download === '1') {
+      await sendFileDownload(res, localPath, requestedPath)
+      return
+    }
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('Content-Disposition', 'inline')
     res.sendFile(localPath, { dotfiles: 'allow' }, (error) => {

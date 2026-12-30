@@ -7,6 +7,7 @@ type DirectoryItem = {
   name: string
   path: string
   isDirectory: boolean
+  isFile: boolean
   editable: boolean
   mtimeMs: number
 }
@@ -159,6 +160,12 @@ function toEditHref(pathValue: string, newProjectName = ''): string {
   return `/codex-local-edit${encodeLocalPathForUrl(pathValue)}${query}`
 }
 
+export function toDownloadHref(localPath: string): string {
+  return `/codex-local-file?path=${encodeURIComponent(localPath)}&download=1`
+}
+
+const downloadIcon = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>'
+
 function escapeForInlineScriptString(value: string): string {
   // Prevent breaking out of inline <script> blocks when file content contains HTML/script tokens.
   return JSON.stringify(value)
@@ -173,11 +180,13 @@ async function getDirectoryItems(localPath: string): Promise<DirectoryItem[]> {
   const withMeta = await Promise.all(entries.map(async (entry) => {
     const entryPath = join(localPath, entry.name)
     const entryStat = await stat(entryPath).catch(() => null)
-    const editable = !entry.isDirectory() && await isTextEditableFile(entryPath)
+    const isFile = entryStat?.isFile() === true
+    const editable = isFile && await isTextEditableFile(entryPath)
     return {
       name: entry.name,
       path: entryPath,
       isDirectory: entry.isDirectory(),
+      isFile,
       editable,
       mtimeMs: entryStat?.mtimeMs ?? 0,
     }
@@ -266,8 +275,11 @@ export async function createDirectoryListingHtml(localPath: string, options?: { 
       const editAction = item.editable
         ? ` <a class="icon-btn" aria-label="Edit ${escapeHtml(item.name)}" href="${escapeHtml(toEditHref(item.path, newProjectName))}" title="Edit">✏️</a>`
         : ''
+      const downloadAction = item.isFile
+        ? `<a class="icon-btn" aria-label="Download ${escapeHtml(item.name)}" href="${escapeHtml(toDownloadHref(item.path))}" title="Download" download>${downloadIcon}</a>`
+        : ''
       const href = item.isDirectory ? toBrowseHref(item.path, newProjectName) : `/codex-local-open?path=${encodeURIComponent(item.path)}`
-      return `<li class="file-row"><a class="file-link" href="${escapeHtml(href)}">${escapeHtml(item.name)}${suffix}</a><span class="row-actions">${editAction}</span></li>`
+      return `<li class="file-row"><a class="file-link" href="${escapeHtml(href)}">${escapeHtml(item.name)}${suffix}</a><span class="row-actions">${editAction}${downloadAction}</span></li>`
     })
     .join('\n')
 
@@ -315,6 +327,9 @@ export async function createDirectoryListingHtml(localPath: string, options?: { 
     .icon-btn:hover { filter: brightness(1.08); text-decoration: none; }
     .status { margin: 10px 0 0; color: #8cc2ff; min-height: 1.25em; }
     h1 { font-size: 18px; margin: 0; word-break: break-all; }
+    :root.light body { background: #fff; color: #222; }
+    :root.light .file-link, :root.light .icon-btn, :root.light .header-parent-link { background: #f5f5f5; color: #164785; border-color: #ccc; }
+    :root.light .picker-summary, :root.light .status { color: #164785; }
     @media (max-width: 640px) {
       body { margin: 12px; }
       .file-row { gap: 8px; }
@@ -333,6 +348,15 @@ export async function createDirectoryListingHtml(localPath: string, options?: { 
   <p id="status" class="status"></p>
   <ul>${rows}</ul>
   <script>
+    const theme = matchMedia('(prefers-color-scheme: dark)');
+    function applyTheme() {
+      let preference = 'system';
+      try { preference = localStorage.getItem('codex-web-local.dark-mode.v1') || 'system'; } catch {}
+      document.documentElement.classList.toggle('light', preference === 'light' || (preference !== 'dark' && !theme.matches));
+    }
+    applyTheme();
+    theme.addEventListener('change', applyTheme);
+    window.addEventListener('storage', applyTheme);
     const status = document.getElementById('status');
     document.addEventListener('click', async (event) => {
       const target = event.target;
@@ -393,6 +417,7 @@ export async function createTextEditorHtml(localPath: string, options: { readOnl
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     button, a { background: #1b2a4a; color: #dbe6ff; border: 1px solid #345; padding: 6px 10px; border-radius: 6px; text-decoration: none; cursor: pointer; }
     button:hover, a:hover { filter: brightness(1.08); }
+    #downloadBtn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; }
     #editor { flex: 1 1 auto; min-height: 0; width: 100%; border: none; overflow: hidden; }
     #status { margin-left: 8px; color: #8cc2ff; }
     .ace_editor { background: #07101f !important; color: #dbe6ff !important; width: 100% !important; height: 100% !important; }
@@ -413,6 +438,7 @@ export async function createTextEditorHtml(localPath: string, options: { readOnl
     <div class="row">
       <a href="${escapeHtml(toBrowseHref(parentPath))}">Back</a>
       <a href="${escapeHtml(toBrowseHref(localPath))}">Raw</a>
+      <a id="downloadBtn" href="${escapeHtml(toDownloadHref(localPath))}" aria-label="Download" title="Download saved file" download>${downloadIcon}</a>
       <button id="saveBtn" type="button" ${options.readOnly ? 'disabled' : ''}>Save</button>
       <span id="status">${options.readOnly ? 'Read only' : ''}</span>
     </div>
@@ -448,15 +474,22 @@ export async function createTextEditorHtml(localPath: string, options: { readOnl
     });
     editor.resize();
 
+    let savedText = editor.getValue();
+    document.getElementById('downloadBtn').addEventListener('click', (event) => {
+      if (editor.getValue() !== savedText && !confirm('Download the saved file without your unsaved edits?')) event.preventDefault();
+    });
+
     saveBtn.addEventListener('click', async () => {
       if (editor.getReadOnly()) return;
+      const text = editor.getValue();
       status.textContent = 'Saving...';
       try {
       const response = await fetch(${escapeForInlineScriptString(toEditHref(localPath))}, {
         method: 'PUT',
         headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-        body: editor.getValue(),
+        body: text,
       });
+      if (response.ok) savedText = text;
       status.textContent = response.ok ? 'Saved' : 'Save failed';
       } catch { status.textContent = 'Save failed'; }
     });

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { encodeLocalPathForUrl } from '../pathUtils'
 import { createServer } from './httpServer'
-import { decodeBrowsePath, normalizeLocalPath } from './localBrowseUi'
+import { decodeBrowsePath, normalizeLocalPath, toDownloadHref } from './localBrowseUi'
 import { buildSafeSecurityPolicy, type ServerSecurityPolicy } from './securityPolicy'
 import { loadSafeRuntimeConfig } from '../safe/runtimePolicy'
 
@@ -76,6 +76,36 @@ describe('local filesystem HTTP routes', () => {
     } else {
       expect((await fetch(base + browse(parse(root).root))).status).toBe(200)
     }
+  })
+
+  it('downloads original bytes and names without changing inline responses', async () => {
+    const name = '下载 # %20 &.bin'
+    const file = join(root, name)
+    const folder = join(root, 'child')
+    const bytes = Buffer.from([0, 10, 128, 255])
+    await mkdir(folder)
+    await writeFile(file, bytes)
+    await start()
+    const listing = await fetch(base + browse(root)).then((r) => r.text())
+    const href = toDownloadHref(file)
+    expect(listing).toContain(`href="${href.replace('&', '&amp;')}"`)
+    expect(listing).not.toContain('aria-label="Download child"')
+    const head = await fetch(base + href, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe(String(bytes.length))
+    expect(await head.text()).toBe('')
+    const response = await fetch(base + href)
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-disposition')).toMatch(/^attachment;/u)
+    expect(response.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`)
+    expect(response.headers.get('content-disposition')).toBe(head.headers.get('content-disposition'))
+    expect(response.headers.get('cache-control')).toContain('no-store')
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes)
+    const inline = await fetch(`${base}/codex-local-file?path=${encodeURIComponent(file)}`)
+    expect(inline.headers.get('content-disposition')).toBe('inline')
+    expect(Buffer.from(await inline.arrayBuffer())).toEqual(bytes)
+    expect((await fetch(base + toDownloadHref(folder))).ok).toBe(false)
+    expect((await fetch(base + toDownloadHref(join(root, 'missing')))).status).toBe(404)
   })
 
   it('serves file URLs, images and HTML relative assets', async () => {
@@ -169,9 +199,14 @@ describe('local filesystem HTTP routes', () => {
     expect((await fetch(base + browse(file))).status).toBe(200)
     expect((await fetch(base + browse(secret))).status).toBe(403)
     expect((await fetch(base + browse(join(allowed, 'escape', 'secret.txt')))).status).toBe(403)
+    expect((await fetch(base + toDownloadHref(secret))).status).toBe(403)
+    expect((await fetch(base + toDownloadHref(join(allowed, 'escape', 'secret.txt')))).status).toBe(403)
+    expect(await fetch(base + toDownloadHref(file)).then((r) => r.text())).toBe('allowed')
     const readonlyEditor = await fetch(base + edit(file))
     expect(readonlyEditor.status).toBe(200)
-    expect(await readonlyEditor.text()).toContain('editor.setReadOnly(true)')
+    const html = await readonlyEditor.text()
+    expect(html).toContain('editor.setReadOnly(true)')
+    expect(html).toContain(`href="${toDownloadHref(file).replace('&', '&amp;')}"`)
     expect((await fetch(base + edit(file), { method: 'PUT', body: 'rejected' })).status).toBe(403)
     expect(await readFile(file, 'utf8')).toBe('allowed')
   })
