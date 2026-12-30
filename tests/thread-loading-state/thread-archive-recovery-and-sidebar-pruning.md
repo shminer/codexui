@@ -1,5 +1,7 @@
 ### Thread archive recovery and sidebar pruning
 
+按时间清理：使用跨两页的一次性归档数据，包括截止日零点、运行中和旧会话。预览后取消应无删除。再次预览并在另一页恢复一条会话，确认后只删除仍符合条件的旧归档，失败可重试。验收后恢复余下测试会话。
+
 #### Feature/Change Name
 Deleting a thread recovers from Codex `no rollout found` archive failures and removes successfully archived threads from the sidebar immediately.
 

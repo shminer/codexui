@@ -1,11 +1,11 @@
 import { effectScope, onScopeDispose, type EffectScope } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deleteThread, unarchiveThread } from '../../api/codexGateway'
+import { deleteThread, getThreadGroupsPage, unarchiveThread } from '../../api/codexGateway'
 import { setUiLanguage, t } from '../../composables/useUiLanguage'
 import type { UiThread } from '../../types/codex'
-import { useArchivedThreadActions } from './useArchivedThreadActions'
+import { archivedBefore, useArchivedThreadActions } from './useArchivedThreadActions'
 
-vi.mock('../../api/codexGateway', () => ({ deleteThread: vi.fn(), unarchiveThread: vi.fn() }))
+vi.mock('../../api/codexGateway', () => ({ getThreadGroupsPage: vi.fn(), deleteThread: vi.fn(), unarchiveThread: vi.fn() }))
 
 const scopes: EffectScope[] = []
 const thread: UiThread = {
@@ -29,6 +29,14 @@ afterEach(() => {
 })
 
 describe('archived conversation actions', () => {
+  it('scans all pages and excludes running threads and the cutoff itself', async () => {
+    const page = (threads: UiThread[], nextCursor: string | null) => ({ groups: [{ projectName: 'project', threads }], nextCursor })
+    vi.mocked(getThreadGroupsPage)
+      .mockResolvedValueOnce(page([thread, { ...thread, id: 'busy', inProgress: true }], 'next'))
+      .mockResolvedValueOnce(page([{ ...thread, id: 'older', updatedAtIso: thread.createdAtIso }], null))
+    expect([...(await archivedBefore(Date.parse(thread.updatedAtIso), () => false)).keys()]).toEqual(['older'])
+    expect(deleteThread).not.toHaveBeenCalled()
+  })
   it('requires confirmation and cancellation sends no request', async () => {
     const { actions } = setup()
     await actions.confirmDelete()

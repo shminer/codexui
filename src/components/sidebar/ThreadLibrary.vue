@@ -1,5 +1,6 @@
 <template>
   <section class="thread-library" :aria-label="t(query.trim() ? 'Search results' : 'Archived Conversations')">
+    <ArchiveCleanup v-if="archived && !query.trim()" :actions="actions" />
     <p v-if="unsupported && query.trim()" class="thread-feature-status" role="status">{{ t('Title search only') }} <button type="button" @click="unsupported = false; load()">{{ t('Retry full-text search') }}</button></p>
     <p v-if="loadingMetadata" class="thread-feature-status" role="status">{{ t('Loading titles...') }}</p>
     <p v-if="metadataError" class="thread-feature-error" role="alert">{{ metadataError }} <button type="button" @click="ensureMetadata()">{{ t('Retry') }}</button></p>
@@ -42,6 +43,7 @@ import type { UiThread } from '../../types/codex'
 import IconTablerArchive from '../icons/IconTablerArchive.vue'
 import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import ThreadArchivePreview from './ThreadArchivePreview.vue'
+import ArchiveCleanup from './ArchiveCleanup.vue'
 
 defineEmits<{ select: [thread: UiThread] }>()
 const { t, uiLanguage } = useUiLanguage()
