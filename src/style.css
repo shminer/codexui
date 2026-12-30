@@ -363,16 +363,16 @@
   @apply text-zinc-200;
 }
 
-.thread-row-time[data-age="recent"] { color: #854d0e; }
-.thread-row-time[data-age="hour"] { color: #9a3412; }
-.thread-row-time[data-age="day"] { color: #6b4e91; }
-.thread-row-time[data-age="week"] { color: #52525b; }
-.thread-row-time[data-age="older"] { color: #60606b; }
-:root.dark .thread-row-time[data-age="recent"] { color: #fcd34d; }
-:root.dark .thread-row-time[data-age="hour"] { color: #fdba74; }
-:root.dark .thread-row-time[data-age="day"] { color: #c4b5db; }
-:root.dark .thread-row-time[data-age="week"] { color: #a1a1aa; }
-:root.dark .thread-row-time[data-age="older"] { color: #92929c; }
+.thread-row-time[data-age="recent"] { color: #c1004a; }
+.thread-row-time[data-age="hour"] { color: #994000; }
+.thread-row-time[data-age="day"] { color: #00724f; }
+.thread-row-time[data-age="week"] { color: #6734d4; }
+.thread-row-time[data-age="older"] { color: #545d70; }
+:root.dark .thread-row-time[data-age="recent"] { color: #ff6496; }
+:root.dark .thread-row-time[data-age="hour"] { color: #ffaf30; }
+:root.dark .thread-row-time[data-age="day"] { color: #29e599; }
+:root.dark .thread-row-time[data-age="week"] { color: #b597ff; }
+:root.dark .thread-row-time[data-age="older"] { color: #9daac0; }
 
 :root.dark .project-header-row {
   @apply hover:bg-zinc-800;
