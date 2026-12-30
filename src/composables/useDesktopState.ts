@@ -1,5 +1,6 @@
 import { computed, reactive, ref } from 'vue'
 import { useAsyncQuestions } from './useAsyncQuestions'
+import { LiveItemOrder } from './liveItemOrder'
 import {
 
   archiveThread,
@@ -1763,6 +1764,7 @@ export function useDesktopState() {
   const liveCommandsByThreadId = ref<Record<string, UiMessage[]>>({})
   const liveFileChangeMessagesByThreadId = ref<Record<string, UiMessage[]>>({})
   const sideLiveMessagesByThreadId = ref<Record<string, UiMessage[]>>({})
+  const liveOrder = new LiveItemOrder()
   const subagentsByParentThreadId = ref<Record<string, UiSubagent[]>>({})
   const inProgressById = ref<Record<string, boolean>>({})
   const threadGoalByThreadId = ref<Record<string, UiThreadGoal>>({})
@@ -2104,6 +2106,7 @@ export function useDesktopState() {
   }
 
   function invalidateThreadBody(threadId: string): void {
+    liveOrder.clear(threadId)
     expandedHistoryThreadIds.delete(threadId)
     changedHistoryThreadIds.delete(threadId)
     readingHistoryThreadIds.delete(threadId)
@@ -2558,10 +2561,7 @@ export function useDesktopState() {
 
     const persisted = persistedMessagesByThreadId.value[threadId] ?? []
     const inHistoryWindow = historyWindowThreadIds.has(threadId)
-    const rows = inHistoryWindow ? persisted : [...persisted, ...getAllLiveMessagesForThread(threadId)]
-    const visible = isKnownSideConversationThread(threadId)
-      ? [...new Map(rows.map((message) => [message.id, message])).values()]
-      : rows
+    const visible = inHistoryWindow ? persisted : liveOrder.merge(threadId, persisted, getAllLiveMessagesForThread(threadId))
     const questionId = activeAsyncQuestion(threadId)?.itemId
     const combined = questionId ? visible.filter(message => message.id !== questionId) : visible
 
@@ -2576,12 +2576,12 @@ export function useDesktopState() {
   const messages = computed<UiMessage[]>(() => getMessagesForThread(selectedThreadId.value))
   function getAllLiveMessagesForThread(threadId: string): UiMessage[] {
     if (isKnownSideConversationThread(threadId)) return sideLiveMessagesByThreadId.value[threadId] ?? []
-    return [
+    return liveOrder.merge(threadId, [], [
       ...(livePlanMessagesByThreadId.value[threadId] ?? []),
       ...(liveCommandsByThreadId.value[threadId] ?? []),
       ...(liveFileChangeMessagesByThreadId.value[threadId] ?? []),
       ...(liveAgentMessagesByThreadId.value[threadId] ?? []),
-    ]
+    ])
   }
   function getLiveMessagesForThread(threadId: string): UiMessage[] {
     const rows = getAllLiveMessagesForThread(threadId)
@@ -3795,10 +3795,7 @@ export function useDesktopState() {
       }
     } else {
       if (isKnownSideConversationThread(threadId) && !historyWindowThreadIds.has(threadId)) {
-        const messages = [
-          ...(persistedMessagesByThreadId.value[threadId] ?? []),
-          ...getAllLiveMessagesForThread(threadId),
-        ]
+        const messages = liveOrder.merge(threadId, persistedMessagesByThreadId.value[threadId] ?? [], getAllLiveMessagesForThread(threadId))
         sideLiveMessagesByThreadId.value = omitKey(sideLiveMessagesByThreadId.value, threadId)
         clearLiveAgentMessagesForThread(threadId)
         clearLiveFileChangesForThread(threadId)
@@ -4121,6 +4118,7 @@ export function useDesktopState() {
       messageType: isSteer ? 'userMessage.optimistic.steer' : 'userMessage.optimistic',
       turnId: isSteer ? activeTurnIdByThreadId.value[threadId] : undefined,
     }
+    if (isSteer) liveOrder.note(threadId, nextMessage.id)
     setPersistedMessagesForThread(threadId, [...existing, nextMessage])
     return nextMessage.id
   }
@@ -4178,6 +4176,7 @@ export function useDesktopState() {
   }
 
   function upsertRestoredMessage(threadId: string, nextMessage: UiMessage): boolean {
+    liveOrder.note(threadId, nextMessage.id)
     const previous = persistedMessagesByThreadId.value[threadId] ?? []
     const current = historyWindowThreadIds.has(threadId) ? undefined : previous.find((message) => message.id === nextMessage.id)
     if (!current) {
@@ -5591,6 +5590,7 @@ export function useDesktopState() {
 
     const startedTurn = readTurnStartedInfo(notification)
     if (startedTurn) {
+      if (activeTurnIdByThreadId.value[startedTurn.threadId] !== startedTurn.turnId) liveOrder.clear(startedTurn.threadId)
       if (asyncQuestions.current(startedTurn.threadId)?.turnId !== startedTurn.turnId) {
         asyncQuestions.clear(startedTurn.threadId)
       }
@@ -5812,6 +5812,9 @@ export function useDesktopState() {
       || activeTurnIdByThreadId.value[notificationThreadId]
       || ''
 
+    if (notification.method === 'item/started') {
+      liveOrder.note(notificationThreadId, readString(asRecord(asRecord(notification.params)?.item)?.id))
+    }
     const startedAgentMessageId = readAgentMessageStartedId(notification)
     if (startedAgentMessageId) {
       activeReasoningItemIdByThreadId.delete(notificationThreadId)
@@ -5819,6 +5822,7 @@ export function useDesktopState() {
 
     const liveAgentMessageDelta = readAgentMessageDelta(notification)
     if (liveAgentMessageDelta) {
+      liveOrder.note(notificationThreadId, liveAgentMessageDelta.messageId)
       observeTurnTextDelta(notificationThreadId, liveAgentTurnId, liveAgentMessageDelta.messageId)
       queueAgentTextDelta(notificationThreadId, liveAgentMessageDelta.messageId, liveAgentTurnId, liveAgentMessageDelta.delta)
     }
@@ -6583,6 +6587,7 @@ export function useDesktopState() {
           ? { ...(turnIndexByTurnIdByThreadId.value[threadId] ?? {}), ...nextTurnIndexByTurnId }
           : nextTurnIndexByTurnId)
         rebindLiveFileChangeTurnIndices(threadId)
+        liveOrder.rebase(threadId, nextMessages)
         const mergedMessages = mergeMessageSnapshot(previousPersisted, nextMessages, protectFullerSnapshotBaseline(initialBodyById, nextMessages),
           getLiveMessagesForThread(threadId), initialLiveById, {
             preserveMissing: expandedHistoryThreadIds.has(threadId) || olderLoadedDuringResume || options.silent === true || hasOptimisticUserMessages(previousPersisted),
@@ -6783,6 +6788,7 @@ export function useDesktopState() {
         const snapshot = latest ? page.messages
           : direction === 'older' ? mergeMessages(page.messages, previous, { preserveMissing: true })
             : mergeMessages(previous, page.messages, { preserveMissing: true })
+        liveOrder.rebase(threadId, page.messages)
         const live = getAllLiveMessagesForThread(threadId)
         const pageIds = new Set(page.messages.map(message => message.id))
         const coveredLive = latest ? live : live.filter(message => pageIds.has(message.id))
@@ -7317,6 +7323,7 @@ export function useDesktopState() {
   }
 
   function clearSideConversationThreadState(threadId: string): void {
+    liveOrder.clear(threadId)
     if (!threadId) return
     asyncQuestions.clear(threadId)
     expandedHistoryThreadIds.delete(threadId)
@@ -8615,6 +8622,7 @@ export function useDesktopState() {
   }
 
   function stopPolling(): void {
+    liveOrder.clear()
     asyncQuestions.pending.clear()
     flushPendingContentDeltas()
     flushPersistedThreadState()
