@@ -88,13 +88,24 @@ export class EphemeralHistoryStore {
       turn = { index: history.nextIndex++, status: 'inProgress', error: null, metadataBytes: 0, items: new Map(), truncated: false }
       history.turns.set(turnId, turn)
     }
+    if (method === 'item/started' && !turn.items.has(text(record(params.item)?.id))) this.storeItem(history, turn, record(params.item))
     if (method === 'item/completed') this.storeItem(history, turn, record(params.item))
     if (method === 'turn/completed') {
       turn.status = text(rawTurn?.status) || 'completed'
       const error = rawTurn?.error ?? null
       const errorLimit = Math.min(4096, Math.floor(this.limits.threadBytes / 4))
       turn.error = estimateRetainedBytes(error, errorLimit) <= errorLimit ? error : { message: 'Turn error exceeded the temporary history preview limit.' }
-      if (Array.isArray(rawTurn?.items)) for (const item of rawTurn.items) this.storeItem(history, turn, record(item))
+      if (Array.isArray(rawTurn?.items)) {
+        const ordered = new Map<string, Item>()
+        for (const value of rawTurn.items) {
+          const item = record(value)
+          this.storeItem(history, turn, item)
+          const id = text(item?.id)
+          const saved = turn.items.get(id)
+          if (saved) ordered.set(id, saved)
+        }
+        if (ordered.size === turn.items.size) turn.items = ordered
+      }
     }
     const metadataBytes = estimateRetainedBytes({ id: turnId, status: turn.status, error: turn.error })
     history.bytes += metadataBytes - turn.metadataBytes
@@ -132,9 +143,9 @@ export class EphemeralHistoryStore {
     const id = text(item?.id)
     if (!item || !id) return
     const previous = turn.items.get(id)
-    if (previous) { history.bytes -= previous.bytes; this.bytes -= previous.bytes; turn.items.delete(id) }
     const bytes = estimateRetainedBytes(item, this.limits.threadBytes)
     if (bytes + turn.metadataBytes > this.limits.threadBytes) { turn.truncated = history.truncated = true; return }
+    if (previous) { history.bytes -= previous.bytes; this.bytes -= previous.bytes }
     turn.items.set(id, { value: item, bytes })
     history.bytes += bytes
     this.bytes += bytes

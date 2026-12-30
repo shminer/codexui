@@ -9,6 +9,19 @@ function turn(store: EphemeralHistoryStore, threadId: string, id: string, value 
 }
 
 describe('bounded temporary conversation history', () => {
+  it('preserves start order when parallel items finish in reverse order', () => {
+    const store = new EphemeralHistoryStore(limits)
+    store.register('t')
+    store.capture('turn/started', { threadId: 't', turn: { id: 'r' } })
+    for (const method of ['item/started', 'item/completed']) {
+      for (const id of method === 'item/started' ? ['a', 'b'] : ['b', 'a']) {
+        store.capture(method, { threadId: 't', turnId: 'r', item: { id, method } })
+      }
+    }
+    expect(store.page('t', '', '', 10).result.thread.turns[0].items).toEqual([
+      { id: 'a', method: 'item/completed' }, { id: 'b', method: 'item/completed' },
+    ])
+  })
   it('isolates registered children and ignores boundary items without a turn', () => {
     const store = new EphemeralHistoryStore(limits)
     store.register('child')
