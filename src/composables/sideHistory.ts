@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
 import type { CollaborationModeKind, ReasoningEffort, UiMessage } from '../types/codex'
 import { previewEphemeralMessage } from './ephemeralMessageWindow'
 
@@ -52,7 +52,7 @@ export function groupSideTurns(rows: UiMessage[]) {
   return groups
 }
 
-export function useSideHistory<Q>() {
+export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMessage[]) => UiMessage[]) {
   let db: IDBDatabase | undefined
   let opening: Promise<IDBDatabase> | undefined
   const rows = shallowRef<UiMessage[]>([])
@@ -61,42 +61,53 @@ export function useSideHistory<Q>() {
   const failed = ref(false)
   let previous = new Map<string, UiMessage[]>()
   let first: IDBValidKey[] | undefined
+  let last: IDBValidKey[] | undefined
   let epoch = 0
   let scope = ''
   let generation = 0
   const channel = typeof window !== 'undefined' && window.BroadcastChannel
     ? new window.BroadcastChannel('codexui.side-history') : undefined
+  if (getCurrentScope()) onScopeDispose(() => {
+    channel?.close()
+    db?.close()
+  })
 
   function detach() {
     scope = ''
     epoch++
-    first = undefined
+    first = last = undefined
     older.value = browsing.value = failed.value = false
     rows.value = []
     previous.clear()
     generation = 0
   }
 
-  async function page(direction: 'latest' | 'older') {
+  async function page(direction: 'latest' | 'older' | 'newer', visible?: Set<string>) {
     if (!db || !scope) return
     const ticket = ++epoch
     const upper = direction === 'older' && first ? first : [scope, []]
-    const range = IDBKeyRange.bound([scope], upper, false, true)
-    const cursor = db.transaction('turns').objectStore('turns').index('order').openCursor(range, 'prev')
+    const forward = direction === 'newer' && last
+    const range = IDBKeyRange.bound(forward || [scope], upper, true, true)
+    const cursor = db.transaction('turns').objectStore('turns').index('order').openCursor(range, forward ? 'next' : 'prev')
     const turns: StoredTurn[] = []
     await new Promise<void>((resolve, reject) => {
       cursor.onerror = () => reject(cursor.error)
       cursor.onsuccess = () => {
-        if (!cursor.result || turns.length > pageSize) return resolve()
-        turns.push(cursor.result.value)
+        if (!cursor.result) return resolve()
+        const order = cursor.result.key as IDBValidKey[]
+        if (!visible?.has(String(order[3]))) turns.push(cursor.result.value)
+        if (turns.length > pageSize) return resolve()
         cursor.result.continue()
       }
     })
     if (ticket !== epoch) return
-    older.value = turns.length > pageSize
-    const slice = turns.slice(0, pageSize).reverse()
+    older.value = Boolean(forward) || turns.length > pageSize
+    if (direction === 'older' && !turns.length) return
+    const slice = turns.slice(0, pageSize)
+    if (!forward) slice.reverse()
     first = slice[0]?.order
-    browsing.value = direction === 'older'
+    last = slice.at(-1)?.order
+    browsing.value = direction === 'older' || (direction === 'newer' && turns.length > pageSize)
     rows.value = slice.flatMap(turn => turn.rows)
   }
 
@@ -118,7 +129,7 @@ export function useSideHistory<Q>() {
   }
 
   function save(session: SideSession<Q>, messages: UiMessage[], indexOf: (id: string) => number | undefined) {
-    if (!db || !scope || !session.threadId) return
+    if (!db || !scope || failed.value) return
     const key = scope
     const version = generation
     const turns = groupSideTurns(messages)
@@ -138,7 +149,13 @@ export function useSideHistory<Q>() {
       sessions.put(JSON.parse(JSON.stringify({ session, generation: version })), key)
       const store = tx.objectStore('turns')
       for (const [id, turn] of changes) {
-        store.put(JSON.parse(JSON.stringify(turn)), [key, session.threadId, id])
+        const turnKey = [key, session.threadId, id]
+        const stored = store.get(turnKey)
+        stored.onsuccess = () => {
+          const saved: StoredTurn | undefined = stored.result
+          if (saved) turn.rows = mergeTurn(saved.rows, turn.rows)
+          store.put(JSON.parse(JSON.stringify(turn)), turnKey)
+        }
       }
     }
     previous = turns
@@ -151,15 +168,26 @@ export function useSideHistory<Q>() {
     if (!db || !scope) throw new Error('Local history is unavailable')
     const key = scope
     const tx = db.transaction(['sessions', 'turns'], 'readwrite')
-    tx.objectStore('sessions').put({ generation: generation + 1 }, key)
+    const next = generation + 1
+    tx.objectStore('sessions').put({ generation: next }, key)
     tx.objectStore('turns').delete(IDBKeyRange.bound([key], [key, []]))
     await committed(tx)
-    channel?.postMessage(key)
-    if (scope === key) detach()
+    channel?.postMessage({ key, generation: next })
+    if (scope === key) reset(key, next)
+  }
+
+  function reset(key: string, version: number) {
+    detach()
+    scope = key
+    generation = version
   }
 
   function onClear(listener: () => void) {
-    if (channel) channel.onmessage = event => { if (scope && event.data === scope) listener() }
+    if (channel) channel.onmessage = ({ data }) => {
+      if (!scope || data.key !== scope || data.generation <= generation) return
+      reset(scope, data.generation)
+      listener()
+    }
   }
 
   return { rows, older, browsing, failed, attach, detach, save, page, clear, onClear }

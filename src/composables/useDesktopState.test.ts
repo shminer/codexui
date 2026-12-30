@@ -3046,7 +3046,7 @@ describe('side conversation lifecycle', () => {
     expect(state.readModelIdForThread('side-closed-during-load')).toBe('')
   })
 
-  it('ends the side conversation when the main thread changes', async () => {
+  it('detaches the side conversation without discarding it when the main thread changes', async () => {
     installTestWindow()
     gatewayMocks.startSideConversation.mockResolvedValue({ threadId: 'side-stays-open' })
 
@@ -3059,10 +3059,23 @@ describe('side conversation lifecycle', () => {
     expect(state.sideConversationParentThreadId.value).toBe('')
     expect(state.sideConversationThreadId.value).toBe('')
     await flushMicrotasks()
-    expect(gatewayMocks.discardSideConversationThreadInBackground).toHaveBeenCalledWith(
-      'side-stays-open',
-      '',
-    )
+    expect(gatewayMocks.discardSideConversationThreadInBackground).not.toHaveBeenCalled()
+  })
+
+  it('clears in place and only creates another context on the next send', async () => {
+    installTestWindow()
+    const state = useDesktopState()
+    state.primeSelectedThread('thread-1')
+    await state.openSideConversation('thread-1')
+    await state.clearSideConversation()
+    expect(state.isSideConversationVisible.value).toBe(true)
+    expect(state.sideConversationThreadId.value).toBe('')
+    expect(state.sideConversationMessages.value).toEqual([])
+    expect(gatewayMocks.startSideConversation).toHaveBeenCalledTimes(1)
+    gatewayMocks.startSideConversation.mockResolvedValueOnce({ threadId: 'fresh-side' })
+    gatewayMocks.startThreadTurn.mockResolvedValueOnce('new-turn')
+    await state.sendSideConversationMessage('new question')
+    expect(state.sideConversationThreadId.value).toBe('fresh-side')
   })
 
   it('keeps the side conversation open when the parent thread is selected again', async () => {

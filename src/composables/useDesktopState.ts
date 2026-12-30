@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
-import { useSideHistory, type SideSession } from './sideHistory'
+import { groupSideTurns, useSideHistory, type SideSession } from './sideHistory'
 import { useAsyncQuestions } from './useAsyncQuestions'
 import { LiveItemOrder } from './liveItemOrder'
 import {
@@ -828,6 +828,13 @@ function protectFullerSnapshotBaseline(initialById: ReadonlyMap<string, UiMessag
   return protectedBaseline
 }
 
+function mergeSideTurn(saved: UiMessage[], current: UiMessage[]): UiMessage[] {
+  const baseline = protectFullerSnapshotBaseline(new Map(saved.map(row => [row.id, row])), current)
+  return mergeMessageSnapshot(saved, current, baseline, [], new Map(), {
+    preserveMissing: true, turnIndexByTurnId: {}, nextTurnIndex: 0,
+  })
+}
+
 export function mergeMessageSnapshot(
   previous: UiMessage[],
   incoming: UiMessage[],
@@ -943,6 +950,8 @@ export function mergeMessageSnapshot(
     const index = turnIndex(message)
     const matchingTurn = message.turnId ? turns.get(message.turnId) : undefined
     let ordinal = matchingTurn ? matchingTurn.last + 1 : undefined
+    const anchor = previousAnchors.get(message.id)
+    if (matchingTurn && anchor !== undefined && anchor >= matchingTurn.first && anchor <= matchingTurn.last) ordinal = anchor
     if (ordinal === undefined && index === undefined) {
       const isInitialQuestion = isOptimisticUserMessage(message) && initialById.has(message.id)
         && isInitialQuestionSnapshot
@@ -1936,19 +1945,21 @@ export function useDesktopState() {
   const sideConversationTurnIds = new Set<string>()
   const sideConversationCompletedTurnIds = new Set<string>()
   const sideConversationHistoryTruncated = ref(false)
-  const sideHistory = useSideHistory<QueuedMessage>()
+  const sideHistory = useSideHistory<QueuedMessage>(mergeSideTurn)
   const sideDraft = ref<SideSession<QueuedMessage>['draft']>()
   const sideContextExpired = ref(false)
   let sideSessionStarted = 0
   let sideSaveTimer: ReturnType<typeof setTimeout> | undefined
   const sideScope = (parent: string) => JSON.stringify([activeAccountStorageId.value, parent])
   const sideResumeKey = 'codexui.visible-side'
-  watch([selectedThreadId, activeAccountStorageId], ([parent]) => {
+  function resumeVisibleSide() {
+    const parent = selectedThreadId.value
     if (!parent || isSideConversationOpen.value || typeof indexedDB === 'undefined') return
     try {
       if (sessionStorage.getItem(sideResumeKey) === sideScope(parent)) void openSideConversation(parent)
     } catch { /* Session storage is optional. */ }
-  })
+  }
+  watch([selectedThreadId, activeAccountStorageId], resumeVisibleSide)
   const discardedSideConversationThreadIds = new Set<string>()
 
   const threadTitleById = ref<Record<string, string>>({})
@@ -2601,8 +2612,19 @@ export function useDesktopState() {
   const sideConversationMessages = computed<UiMessage[]>(() => {
     if (sideHistory.browsing.value) return sideHistory.rows.value
     const current = sideCurrent.value
-    const turns = new Set(current.map(row => row.turnId))
-    return [...sideHistory.rows.value.filter(row => !turns.has(row.turnId)), ...current]
+    if (!sideHistory.rows.value.length) return current
+    const saved = groupSideTurns(sideHistory.rows.value)
+    const turns = groupSideTurns(current)
+    const result = [...saved].flatMap(([id, rows]) => turns.has(id) ? [] : rows)
+    for (const row of current) {
+      const prior = row.turnId && saved.get(row.turnId)
+      if (!prior || row.messageType === 'worked') result.push(row)
+      else {
+        const group = turns.get(row.turnId!)
+        if (group?.[0] === row) result.push(...mergeSideTurn(prior, group))
+      }
+    }
+    return result
   })
   const sideConversationLiveOverlay = computed<UiLiveOverlay | null>(() => (
     getLiveOverlayForThread(sideConversationThreadId.value)
@@ -6563,9 +6585,11 @@ export function useDesktopState() {
         if (snapshotLifecycleRevision !== (threadLifecycleRevisionByThreadId.get(threadId) ?? 0)
           || snapshotActiveTurnId !== (activeTurnIdByThreadId.value[threadId] ?? '')) return
         const message = unknownError instanceof Error ? unknownError.message : 'Unknown application error'
-        if (isKnownSideConversationThread(threadId) && /thread.*not found|no rollout found|thread.*not loaded/i.test(message)) {
+        if (isKnownSideConversationThread(threadId) && (/thread.*not found|no rollout found|thread.*not loaded/i.test(message)
+          || (unknownError instanceof CodexApiError && unknownError.status === 404))) {
           setThreadInProgress(threadId, false)
-          sideConversationError.value = 'This temporary conversation is no longer available. Close it and open a new side conversation.'
+          sideContextExpired.value = true
+          sideConversationHistoryError.value = ''
         }
         setTurnErrorForThread(threadId, message, { transient: true })
         lastMessageLoadFailureAtByThreadId.set(threadId, Date.now())
@@ -6587,7 +6611,9 @@ export function useDesktopState() {
   async function loadOlderMessages(threadId: string = selectedThreadId.value): Promise<void> {
     if (!threadId) return
     if (isKnownSideConversationThread(threadId)) {
-      if (sideHistory.older.value && (sideHistory.browsing.value || !hasMoreOlderMessagesByThreadId.value[threadId])) return sideHistory.page('older')
+      if (sideHistory.older.value && (sideHistory.browsing.value || !hasMoreOlderMessagesByThreadId.value[threadId])) {
+        return sideHistory.page('older', new Set(groupSideTurns(sideConversationMessages.value).keys()))
+      }
       return loadSideConversationWindow('older')
     }
     if (loadingOlderMessagesByThreadId.value[threadId] === true || loadingNewerMessagesByThreadId.value[threadId] === true) return
@@ -6687,7 +6713,7 @@ export function useDesktopState() {
         if (!current() || (latest && !lifecycleCurrent())) return
         flushPendingContentDeltas(threadId)
         sideConversationHistoryTruncated.value = page.historyTruncated === true
-        if (latest && lifecycleCurrent() && page.activeTurnId && page.inProgress) {
+        if (latest && isSideConversationOpening.value && page.activeTurnId && page.inProgress) {
           activeTurnIdByThreadId.value = { ...activeTurnIdByThreadId.value, [threadId]: page.activeTurnId }
           setThreadInProgress(threadId, true)
         }
@@ -6740,6 +6766,10 @@ export function useDesktopState() {
           sideConversationHistoryTruncated.value = true
           hasMoreOlderMessagesByThreadId.value = { ...hasMoreOlderMessagesByThreadId.value, [threadId]: false }
           hasMoreNewerMessagesByThreadId.value = { ...hasMoreNewerMessagesByThreadId.value, [threadId]: false }
+          if (latest) {
+            await loadMessages(threadId, { silent: true, force: true }, false).catch(() => undefined)
+            if (!current() || sideContextExpired.value) return
+          }
         }
         sideConversationHistoryError.value = cause instanceof Error ? cause.message : 'Failed to load temporary conversation history'
         throw cause
@@ -6763,7 +6793,7 @@ export function useDesktopState() {
   async function loadNewerMessages(threadId: string = selectedThreadId.value): Promise<void> {
     if (!threadId) return
     if (isKnownSideConversationThread(threadId)) {
-      if (sideHistory.browsing.value) return sideHistory.page('latest')
+      if (sideHistory.browsing.value) return sideHistory.page('newer')
       return loadSideConversationWindow('newer')
     }
     if (loadingOlderMessagesByThreadId.value[threadId] || loadingNewerMessagesByThreadId.value[threadId]) return
@@ -7380,7 +7410,8 @@ export function useDesktopState() {
     clearTimeout(sideSaveTimer)
     sideSaveTimer = undefined
     const threadId = sideConversationThreadId.value
-    if (!threadId || isSideConversationOpening.value || sideContextExpired.value) return
+    if (!isSideConversationOpen.value || isSideConversationOpening.value || sideContextExpired.value) return
+    if (threadId) flushPendingContentDeltas(threadId)
     sideHistory.save({
       threadId, started: sideSessionStarted, firstTurnIndex: sideConversationFirstTurnIndex,
       queue: sideConversationQueuedMessages.value, model: sideConversationModelId.value,
@@ -7390,7 +7421,7 @@ export function useDesktopState() {
   }
 
   watch([sideCurrent, sideDraft, sideConversationQueuedMessages, sideConversationModelId, sideConversationReasoningEffort, sideConversationCollaborationMode], () => {
-    if (!sideConversationThreadId.value || isSideConversationOpening.value) return
+    if (!isSideConversationOpen.value || isSideConversationOpening.value) return
     if (isSideConversationInProgress.value || sideDraft.value?.text) sideSaveTimer ??= setTimeout(saveSideConversation, 300)
     else saveSideConversation()
   })
@@ -7454,7 +7485,9 @@ export function useDesktopState() {
     if (isSideConversationOpen.value && !fresh) {
       if (sideConversationParentThreadId.value === normalizedParentThreadId) {
         isSideConversationVisible.value = true
-        try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
+        if (typeof indexedDB !== 'undefined') {
+          try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
+        }
         if (!historyWindowThreadIds.has(sideConversationThreadId.value)) {
           void loadSideConversationWindow('latest').catch(() => undefined)
         }
@@ -7474,7 +7507,7 @@ export function useDesktopState() {
     sideConversationParentThreadId.value = normalizedParentThreadId
     if (typeof indexedDB !== 'undefined') {
       try { sessionStorage.setItem(sideResumeKey, sideScope(normalizedParentThreadId)) } catch { /* private browsing */ }
-    }
+    } else sideHistory.failed.value = true
     isSideConversationVisible.value = true
     sideConversationError.value = ''
     isSideConversationOpening.value = true
@@ -7486,24 +7519,17 @@ export function useDesktopState() {
         initialModelId = saved.model || initialModelId
         initialEffort = saved.effort || initialEffort
         initialCollaborationMode = saved.mode
-        sideConversationQueuedMessages.value = saved.queue
-        sideDraft.value = saved.draft
         if (!fresh) {
+          sideConversationQueuedMessages.value = saved.queue
+          sideDraft.value = saved.draft
           sideSessionStarted = saved.started
           sideConversationFirstTurnIndex = saved.firstTurnIndex
           sideConversationThreadId.value = saved.threadId
           sideConversationModelId.value = initialModelId
           sideConversationReasoningEffort.value = initialEffort
           sideConversationCollaborationMode.value = saved.mode
-          try {
-            await loadSideConversationWindow('latest')
-          } catch (cause) {
-            if (openEpoch !== sideConversationEpoch) return
-            if (cause instanceof CodexApiError && [404, 410].includes(cause.status ?? 0)) {
-              sideContextExpired.value = true
-              sideConversationHistoryError.value = ''
-            }
-          }
+          // A missing history page alone does not mean Codex dropped the thread.
+          await loadSideConversationWindow('latest').catch(() => undefined)
           return
         }
       }
@@ -7522,7 +7548,7 @@ export function useDesktopState() {
       initialModelId = modelId || saved?.model || readModelIdForThread(normalizedParentThreadId) || initialModelId
       initialEffort = effort || saved?.effort || readReasoningEffortForThread(normalizedParentThreadId) || initialEffort
       initialRuntimeProviderId = readRuntimeProviderIdForThread(normalizedParentThreadId) || initialRuntimeProviderId
-      initialCollaborationMode = readSelectedCollaborationMode(
+      initialCollaborationMode = fresh ? sideConversationCollaborationMode.value : readSelectedCollaborationMode(
         selectedCollaborationModeByContext.value,
         normalizedParentThreadId,
       )
@@ -7641,7 +7667,7 @@ export function useDesktopState() {
     flushPendingContentDeltas(threadId)
     const live = getAllLiveMessagesForThread(threadId)
     if (live.length) {
-      const messages = [...new Map([...(persistedMessagesByThreadId.value[threadId] ?? []), ...live].map((message) => [message.id, message])).values()]
+      const messages = liveOrder.merge(threadId, persistedMessagesByThreadId.value[threadId] ?? [], live)
       removeSnapshotLiveMessages(threadId, live)
       setPersistedMessagesForThread(threadId, messages)
     }
@@ -7744,6 +7770,7 @@ export function useDesktopState() {
   }
 
   function startNextSideConversationQueuedMessage(): void {
+    if (isSideConversationOpening.value || sideContextExpired.value) return
     sideConversationQueueWaitingForSpeed = isUpdatingSpeedMode.value && sideConversationQueuedMessages.value.length > 0
     if (isUpdatingSpeedMode.value || !sideConversationThreadId.value || isSideConversationInProgress.value) return
     const [next, ...remaining] = sideConversationQueuedMessages.value
@@ -7805,7 +7832,7 @@ export function useDesktopState() {
     const mode = sideConversationCollaborationMode.value
     const effort = sideConversationReasoningEffort.value
     sideConversationEpoch++
-    sideHistory.detach()
+    sideSessionStarted = Date.now()
     resetSideConversationState()
     sideConversationParentThreadId.value = parent
     isSideConversationVisible.value = visible
@@ -7819,10 +7846,11 @@ export function useDesktopState() {
     if (isSideConversationOpening.value) return
     const epoch = sideConversationEpoch
     const thread = sideConversationThreadId.value
-    if (isSideConversationInProgress.value) await interruptSideConversationTurn()
-    if (epoch !== sideConversationEpoch || isSideConversationInProgress.value) return
+    isSideConversationOpening.value = true
     try {
-      await sideHistory.clear()
+      if (isSideConversationInProgress.value) await interruptSideConversationTurn()
+      if (epoch !== sideConversationEpoch || isSideConversationInProgress.value) return
+      if (typeof indexedDB !== 'undefined') await sideHistory.clear()
       if (epoch !== sideConversationEpoch) return
       const requests = [...sideConversationServerRequests.value]
       resetVisibleSide()
@@ -7830,6 +7858,8 @@ export function useDesktopState() {
       if (thread) await discardSideConversationThreadInBackground(thread)
     } catch (error) {
       if (epoch === sideConversationEpoch) sideConversationError.value = String(error)
+    } finally {
+      if (epoch === sideConversationEpoch) isSideConversationOpening.value = false
     }
   }
 
@@ -8559,7 +8589,7 @@ export function useDesktopState() {
     ) {
       pendingThreadMessageRefresh.add(selectedThreadId.value)
     }
-    if (sideThreadId && sideThreadId === sideConversationThreadId.value) {
+    if (sideThreadId && sideThreadId === sideConversationThreadId.value && !sideContextExpired.value) {
       pendingThreadMessageRefresh.add(sideThreadId)
     }
     await syncFromNotifications()
@@ -8569,6 +8599,7 @@ export function useDesktopState() {
     if (typeof window === 'undefined') return
 
     if (stopNotificationStream) return
+    resumeVisibleSide()
     window.addEventListener?.('pagehide', flushPersistedThreadState)
     const epoch = ++pollingEpoch
     void supportsThreadRollback().then((supported) => {

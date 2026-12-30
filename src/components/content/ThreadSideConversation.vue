@@ -96,6 +96,7 @@
         <div v-show="!pendingRequests[0]" class="side-conversation-composer">
           <slot name="question" />
           <ThreadComposer
+            v-if="!isOpening || threadId"
             v-show="!$slots.question"
             ref="composerRef"
             :active-thread-id="threadId || 'side:new'"

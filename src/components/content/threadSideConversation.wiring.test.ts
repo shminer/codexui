@@ -41,7 +41,8 @@ describe('ThreadSideConversation wiring', () => {
     expect(source).toContain(':is-history-window="isHistoryWindow"')
     expect(source).toContain('v-show="!pendingRequests[0]"')
     expect(source).not.toContain(':recoverable-history="false"')
-    expect(source).not.toMatch(/<ThreadComposer\s+v-if/u)
+    expect(source).toContain('v-if="!isOpening || threadId"')
+    expect(source).toContain(':initial-draft="initialDraft"')
   })
   it('carries chat width through teleport and edits only its own draft', async () => {
     const side = await readFile(new URL('./ThreadSideConversation.vue', import.meta.url), 'utf8')
@@ -95,7 +96,7 @@ describe('ThreadSideConversation wiring', () => {
     expect(source).toContain("t('Minimize side conversation')")
     expect(source).toContain("t('Clear side conversation')")
     expect(source).toContain('v-show="visible"')
-    expect(source).not.toContain(':disabled="isOpening"')
+    expect(source).toContain(':disabled="isOpening || contextExpired"')
     expect(source).toContain('@click.self="minimize"')
     expect(source).toContain('@click="confirmClear"')
     expect(source).toContain("interrupt: []")
