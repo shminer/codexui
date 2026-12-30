@@ -11,7 +11,7 @@ export function renderMermaid(source: string, dark: boolean, isCurrent: () => bo
     }))
     if (!isCurrent()) return
 
-    // Mermaid configuration is global; serialize initialization and rendering across all chat surfaces.
+    // Mermaid's global configuration must stay unchanged while a diagram renders.
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',

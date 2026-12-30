@@ -25,7 +25,7 @@ function mockDocument() {
 }
 
 describe('shared Mermaid rendering', () => {
-  it('serializes themes across chats, assigns unique ids, and removes temporary DOM', async () => {
+  it('serializes themes across views, assigns unique ids, and removes temporary DOM', async () => {
     const { containers } = mockDocument()
     const { renderMermaid } = await import('./mermaidRenderer')
     let release!: () => void

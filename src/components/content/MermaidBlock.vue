@@ -55,7 +55,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import { createOutputBlockCopyController } from './outputBlockCopyController'
-import { renderMermaid } from './mermaidRenderer'
+import { renderMermaid } from '../../markdown/mermaidRenderer'
 import { mermaidWheelZoom, prepareMermaidSvg, zoomMermaidViewport, type MermaidViewport } from './mermaidViewport'
 
 const props = defineProps<{ source: string; streaming?: boolean; ownerDocument?: Document }>()
