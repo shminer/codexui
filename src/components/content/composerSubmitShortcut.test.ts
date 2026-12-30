@@ -94,16 +94,15 @@ describe('ThreadComposer cumulative token usage wiring', () => {
     expect(source).toContain('aria-live="polite"')
   })
 
-  it('keeps prefill, decode, and average throughput in the existing status line', async () => {
+  it('shows first text and the completed turn average in the existing status line', async () => {
     const source = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')
 
     expect(source.match(/class="thread-composer-throughput"/gu)).toHaveLength(1)
     expect(source).toContain('v-if="turnThroughputText" class="thread-composer-status-row"')
     expect(source).not.toContain('<slot name="history-status" />')
-    expect(source).toContain('PF tps`')
-    expect(source).toContain('dec tps`')
-    expect(source).toContain('avg TPS`')
-    expect(source).toContain('otks · ${rates.join')
-    expect(source.match(/formatCompactTokenCount\(.+?\/ \(.+? \/ 1000\)\)/gu)).toHaveLength(3)
+    expect(source).toContain("t('First text')")
+    expect(source).toContain("t('Average')")
+    expect(source).toContain('outputTokens * 1000 / durationMs')
+    expect(source).not.toMatch(/PF tps|dec tps|otks/u)
   })
 })

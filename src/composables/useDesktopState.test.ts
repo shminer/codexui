@@ -694,7 +694,7 @@ describe('recent thread preview', () => {
 })
 
 describe('turn token throughput', () => {
-  it('separates observed prefill, text decode, and full-turn timing', async () => {
+  it('keeps the first text wait independent of later deltas and full-turn timing', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     let now = 1_000
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
@@ -710,11 +710,7 @@ describe('turn token throughput', () => {
 
     expect(state.selectedTurnThroughput.value).toMatchObject({
       outputTokens: 100,
-      inputTokens: 100,
-      reasoningOutputTokens: 0,
-      prefillDurationMs: 1_000,
-      decodeDurationMs: 1_000,
-      decodeSegmentCount: 1,
+      firstTextMs: 1_000,
       durationMs: 10_000,
     })
     nowSpy.mockRestore()
@@ -734,7 +730,7 @@ describe('turn token throughput', () => {
     expect(state.selectedTurnThroughput.value?.outputTokens).toBe(100)
 
     emit({ method: 'turn/completed', params: { threadId: 'thread-1', durationMs: 10_000, turn: { id: 'turn-1', status: 'completed' } } })
-    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 100, durationMs: 10_000, durationText: '10s' })
+    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 100, durationMs: 10_000 })
     state.primeSelectedThread('other-thread')
     expect(state.selectedTurnThroughput.value).toBeNull()
     state.primeSelectedThread('thread-1')
@@ -743,7 +739,7 @@ describe('turn token throughput', () => {
     emit({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'turn-2' } } })
     expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: null, durationMs: null })
     emit({ method: 'turn/completed', params: { threadId: 'thread-1', durationMs: 5_000, turn: { id: 'turn-2', status: 'completed' } } })
-    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: null, durationText: '5s' })
+    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: null, durationMs: 5_000 })
   })
 
   it('restores completed summaries for earlier turns after reload', async () => {
@@ -912,7 +908,7 @@ describe('turn token throughput', () => {
     expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 120, durationMs: 10_000 })
   })
 
-  it('infers a missing baseline from the first observed usage update', async () => {
+  it('hides partial rates without a known baseline', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
 
     emit({
@@ -933,7 +929,7 @@ describe('turn token throughput', () => {
     expect(state.messages.value.find((message) => message.messageType === 'worked')).toMatchObject({
       text: 'Worked for 10s',
     })
-    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 100, durationMs: 10_000 })
+    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: null, firstTextMs: null, durationMs: 10_000 })
   })
 
   it('ignores usage for another turn and keeps thread accumulators isolated', async () => {
@@ -962,7 +958,7 @@ describe('turn token throughput', () => {
     expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 100, durationMs: 10_000 })
   })
 
-  it('starts a recovered active turn from the first usage observed after reconnecting', async () => {
+  it('hides partial rates after a mid-turn reconnect', async () => {
     const persistedUsage = tokenUsageNotification('thread-1', 'old-turn', 1_000, 100).params.tokenUsage
     installTestWindow({
       'codex-web-local.thread-token-usage.v1': JSON.stringify({ 'thread-1': persistedUsage }),
@@ -1008,7 +1004,7 @@ describe('turn token throughput', () => {
     expect(state.messages.value.find((message) => message.messageType === 'worked')).toMatchObject({
       text: 'Worked for 10s',
     })
-    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 50, durationMs: 10_000 })
+    expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: null, firstTextMs: null, durationMs: 10_000 })
   })
 
   it('does not charge late usage from the previous turn to the next turn', async () => {

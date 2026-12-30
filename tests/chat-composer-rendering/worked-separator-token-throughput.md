@@ -20,11 +20,10 @@
 11. Complete another turn, reload the same browser tab, and inspect both completed turns.
 
 #### Expected Results
-- A completed turn with valid usage displays `Worked for <duration>` before the response, an unadorned timestamp, and `<output tokens> otks · ... · <average rate> avg TPS` above the composer.
-- Output tokens below 1,000 show the full number; larger counts use compact units such as `1.2K` and `1M`. TPS uses exactly one decimal place above the composer.
+- 有效的已完成轮次展示耗时分隔线，输入框上方仅展示可用的首字等待时间及整轮平均 TPS。
 - TPS equals the turn's output-token delta divided by its full elapsed time, including reasoning, tool work, and waits.
 - Repeated usage notifications do not double-count tokens, and thread or turn changes do not leak prior values.
-- A recovered active turn counts only output observed after its first post-reconnect usage notification.
+- 中途恢复的轮次不展示漏采的首字或平均 TPS。
 - A late notification from the directly preceding turn can advance the next turn's baseline but cannot add tokens to that turn.
 - Any same-turn cumulative counter regression removes output-token and TPS text for that turn.
 - Missing, zero, or regressed usage and zero-duration turns retain `Worked for <duration>` and show no misleading token or TPS text.

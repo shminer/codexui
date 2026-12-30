@@ -2,12 +2,12 @@
   <form class="thread-composer" @submit.prevent="onSubmit(isTurnInProgress ? activeInProgressMode : 'steer')">
     <div v-if="turnThroughputText" class="thread-composer-status-row">
       <div class="thread-composer-metrics" role="status">
-        <button type="button" class="thread-composer-throughput" :aria-label="`${turnThroughputText}. ${t('Prefill is client-observed time to first text; decode measures text streaming; average covers the full turn.')}`">
+        <button type="button" class="thread-composer-throughput" :aria-label="`${turnThroughputText}. ${t('First text is measured in this browser. Average TPS includes tools and waiting.')}`">
           {{ turnThroughputText }}
         </button>
         <div class="thread-composer-throughput-details">
           {{ turnThroughputText }}<br>
-          {{ t('Prefill is client-observed time to first text; decode measures text streaming; average covers the full turn.') }}
+          {{ t('First text is measured in this browser. Average TPS includes tools and waiting.') }}
         </div>
       </div>
     </div>
@@ -619,14 +619,8 @@ const props = withDefaults(defineProps<{
   threadTokenUsage?: UiThreadTokenUsage | null
   turnThroughput?: {
     outputTokens: number | null
-    inputTokens: number | null
-    reasoningOutputTokens: number | null
-    prefillDurationMs: number | null
-    decodeDurationMs: number
-    decodeSegmentCount: number
-    startedAtMs: number
+    firstTextMs: number | null
     durationMs: number | null
-    durationText: string
   } | null
   codexQuota?: UiRateLimitSnapshot | null
   isTurnInProgress?: boolean
@@ -965,23 +959,17 @@ const cumulativeThreadTokenTitle = computed(() => {
     : t('Waiting for Codex thread/tokenUsage/updated events for this thread.')
 })
 const turnThroughputText = computed(() => {
-  const throughput = props.turnThroughput
-  if (!throughput) return ''
-  const durationMs = throughput.durationMs ?? (throughput.startedAtMs > 0 ? Math.max(0, goalClockMs.value - throughput.startedAtMs) : 0)
-  const tokens = throughput.outputTokens
-  if (typeof tokens !== 'number' || tokens <= 0 || durationMs <= 0) {
-    return throughput.durationMs === null ? t('Waiting for token data') : `${t('Worked for')} ${throughput.durationText}`
+  if (!props.turnThroughput) return ''
+  const { firstTextMs, outputTokens, durationMs } = props.turnThroughput
+  const parts: string[] = []
+  if (firstTextMs !== null) {
+    parts.push(`${t('First text')} ${firstTextMs < 100 ? '<0.1' : (firstTextMs / 1000).toFixed(1)}s`)
   }
-  const rates: string[] = []
-  if (typeof throughput.inputTokens === 'number' && throughput.inputTokens > 0 && typeof throughput.prefillDurationMs === 'number' && throughput.prefillDurationMs > 0) {
-    rates.push(`${formatCompactTokenCount(throughput.inputTokens / (throughput.prefillDurationMs / 1000))} PF tps`)
+  if (outputTokens && durationMs && durationMs > 0) {
+    const rate = outputTokens * 1000 / durationMs
+    parts.push(`${t('Average')} ${rate < 0.1 ? '<0.1' : rate.toFixed(1)} TPS`)
   }
-  const decodedTokens = tokens - (throughput.reasoningOutputTokens ?? 0) - throughput.decodeSegmentCount
-  if (decodedTokens > 0 && throughput.decodeDurationMs > 0) {
-    rates.push(`${formatCompactTokenCount(decodedTokens / (throughput.decodeDurationMs / 1000))} dec tps`)
-  }
-  rates.push(`${formatCompactTokenCount(tokens / (durationMs / 1000))} avg TPS`)
-  return `${formatCompactTokenCount(tokens)} otks · ${rates.join(' · ')}`
+  return parts.join(' · ')
 })
 
 function formatPlanType(planType: string | null | undefined): string {

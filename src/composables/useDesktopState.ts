@@ -1083,26 +1083,18 @@ type TurnSummaryState = {
   durationMs: number
   completedAtIso: string
   outputTokens?: number
-  inputTokens?: number
-  reasoningOutputTokens?: number
-  prefillDurationMs?: number
-  decodeDurationMs?: number
-  decodeSegmentCount?: number
+  firstTextMs?: number
 }
 
 type TurnTokenThroughputState = {
   turnId: string
   priorTurnId: string | null
   baselineOutputTokens: number | null
+  lastTotal: number | null
   outputTokens: number | null
-  inputTokens: number | null
-  reasoningOutputTokens: number | null
-  prefillDurationMs: number | null
-  decodeMessageId: string | null
-  decodeLastDeltaAtMs: number | null
-  decodeDurationMs: number
-  decodeSegmentCount: number
-  phase: 'inferBaseline' | 'observeBaseline' | 'tracking' | 'invalid'
+  firstTextMs: number | null
+  recovered: boolean
+  invalid: boolean
 }
 
 type ThreadTokenUsageUpdate = {
@@ -1151,11 +1143,7 @@ function loadTurnSummaries(): Record<string, TurnSummaryState[]> {
         typeof entry.completedAtIso === 'string' && !Number.isNaN(Date.parse(entry.completedAtIso)) &&
         typeof entry.durationMs === 'number' && Number.isFinite(entry.durationMs) && entry.durationMs >= 0 &&
         (entry.outputTokens === undefined || (Number.isSafeInteger(entry.outputTokens) && entry.outputTokens > 0)) &&
-        (entry.inputTokens === undefined || (Number.isSafeInteger(entry.inputTokens) && entry.inputTokens >= 0)) &&
-        (entry.reasoningOutputTokens === undefined || (Number.isSafeInteger(entry.reasoningOutputTokens) && entry.reasoningOutputTokens >= 0)) &&
-        (entry.prefillDurationMs === undefined || (Number.isFinite(entry.prefillDurationMs) && entry.prefillDurationMs >= 0)) &&
-        (entry.decodeDurationMs === undefined || (Number.isFinite(entry.decodeDurationMs) && entry.decodeDurationMs >= 0)) &&
-        (entry.decodeSegmentCount === undefined || (Number.isSafeInteger(entry.decodeSegmentCount) && entry.decodeSegmentCount >= 0))
+        (entry.firstTextMs === undefined || (Number.isFinite(entry.firstTextMs) && entry.firstTextMs >= 0))
       ))
       if (summaries.length) result[threadId] = summaries.slice(-MAX_SAVED_TURN_SUMMARIES_PER_THREAD)
     }
@@ -1203,11 +1191,7 @@ function areTurnSummariesEqual(first?: TurnSummaryState, second?: TurnSummarySta
     first.durationMs === second.durationMs &&
     first.completedAtIso === second.completedAtIso &&
     first.outputTokens === second.outputTokens &&
-    first.inputTokens === second.inputTokens &&
-    first.reasoningOutputTokens === second.reasoningOutputTokens &&
-    first.prefillDurationMs === second.prefillDurationMs &&
-    first.decodeDurationMs === second.decodeDurationMs &&
-    first.decodeSegmentCount === second.decodeSegmentCount
+    first.firstTextMs === second.firstTextMs
   )
 }
 
@@ -2249,44 +2233,25 @@ export function useDesktopState() {
     const existing = turnTokenThroughputByThreadId.get(threadId)
     if (existing?.turnId === turnId) return
 
-    const baselineOutputTokens = recovered
-      ? null
-      : threadTokenUsageByThreadId.value[threadId]?.total.outputTokens ?? null
     turnTokenThroughputByThreadId.set(threadId, {
       turnId,
       priorTurnId: existing?.turnId ?? null,
-      baselineOutputTokens,
+      baselineOutputTokens: recovered ? null : existing?.lastTotal ?? null,
+      lastTotal: null,
       outputTokens: null,
-      inputTokens: null,
-      reasoningOutputTokens: null,
-      prefillDurationMs: null,
-      decodeMessageId: null,
-      decodeLastDeltaAtMs: null,
-      decodeDurationMs: 0,
-      decodeSegmentCount: 0,
-      phase: recovered ? 'observeBaseline' : baselineOutputTokens === null ? 'inferBaseline' : 'tracking',
+      firstTextMs: null,
+      recovered,
+      invalid: recovered,
     })
     turnTokenThroughputRevision.value += 1
   }
 
-  function observeTurnTextDelta(threadId: string, turnId: string, messageId: string): void {
+  function observeTurnTextDelta(threadId: string, turnId: string, delta: string): void {
     const tracker = turnTokenThroughputByThreadId.get(threadId)
-    if (!tracker || tracker.turnId !== turnId || !messageId) return
-    const observedAtMs = Date.now()
-    const isNewSegment = tracker.decodeMessageId !== messageId
-    const startedAtMs = pendingTurnStartsById.get(turnId)?.startedAtMs
-    turnTokenThroughputByThreadId.set(threadId, {
-      ...tracker,
-      prefillDurationMs: tracker.prefillDurationMs ?? (
-        typeof startedAtMs === 'number' ? Math.max(0, observedAtMs - startedAtMs) : null
-      ),
-      decodeMessageId: messageId,
-      decodeLastDeltaAtMs: observedAtMs,
-      decodeDurationMs: !isNewSegment && tracker.decodeLastDeltaAtMs !== null
-        ? tracker.decodeDurationMs + Math.max(0, observedAtMs - tracker.decodeLastDeltaAtMs)
-        : tracker.decodeDurationMs,
-      decodeSegmentCount: tracker.decodeSegmentCount + (isNewSegment ? 1 : 0),
-    })
+    if (!tracker || tracker.turnId !== turnId || tracker.recovered || tracker.firstTextMs !== null || !delta.trim()) return
+    const start = pendingTurnStartsById.get(turnId)
+    if (!start) return
+    tracker.firstTextMs = Math.max(0, Date.now() - start.startedAtMs)
     turnTokenThroughputRevision.value += 1
   }
 
@@ -2539,34 +2504,17 @@ export function useDesktopState() {
     if (!threadId) return null
     const turnId = activeTurnIdByThreadId.value[threadId]
     if (turnId) {
-      const startedAtMs = pendingTurnStartsById.get(turnId)?.startedAtMs ?? 0
       const tracker = turnTokenThroughputByThreadId.get(threadId)
       return tracker?.turnId === turnId
-        ? {
-            outputTokens: tracker.outputTokens,
-            inputTokens: tracker.inputTokens,
-            reasoningOutputTokens: tracker.reasoningOutputTokens,
-            prefillDurationMs: tracker.prefillDurationMs,
-            decodeDurationMs: tracker.decodeDurationMs,
-            decodeSegmentCount: tracker.decodeSegmentCount,
-            startedAtMs,
-            durationMs: null,
-            durationText: '',
-          }
+        ? { outputTokens: tracker.outputTokens, firstTextMs: tracker.firstTextMs, durationMs: null }
         : null
     }
     const summary = turnSummaryByThreadId.value[threadId]
       ?? savedTurnSummariesByThreadId.value[threadId]?.at(-1)
     return summary ? {
       outputTokens: summary.outputTokens ?? null,
-      inputTokens: summary.inputTokens ?? null,
-      reasoningOutputTokens: summary.reasoningOutputTokens ?? null,
-      prefillDurationMs: summary.prefillDurationMs ?? null,
-      decodeDurationMs: summary.decodeDurationMs ?? 0,
-      decodeSegmentCount: summary.decodeSegmentCount ?? 0,
-      startedAtMs: 0,
+      firstTextMs: summary.firstTextMs ?? null,
       durationMs: summary.durationMs,
-      durationText: formatTurnDuration(summary.durationMs),
     } : null
   })
   function getMessagesForThread(threadId: string): UiMessage[] {
@@ -2924,87 +2872,34 @@ export function useDesktopState() {
     if (!update.turnId) return
 
     const summary = turnSummaryByThreadId.value[update.threadId]
-    const activeTurnId = activeTurnIdByThreadId.value[update.threadId]
-    let throughput = turnTokenThroughputByThreadId.get(update.threadId)
-    const totalOutputTokens = update.usage.total.outputTokens
-    if (throughput && throughput.turnId !== update.turnId) {
-      if (
-        throughput.priorTurnId === update.turnId &&
-        throughput.phase !== 'invalid' &&
-        throughput.outputTokens === null &&
-        (throughput.baselineOutputTokens === null || totalOutputTokens >= throughput.baselineOutputTokens)
-      ) {
-        turnTokenThroughputByThreadId.set(update.threadId, {
-          ...throughput,
-          baselineOutputTokens: totalOutputTokens,
-          phase: 'tracking',
-        })
+    const total = update.usage.total.outputTokens
+    const tracker = turnTokenThroughputByThreadId.get(update.threadId)
+    if (!tracker) {
+      // Only live events can establish a baseline. The persisted thread total may be stale.
+      startTurnTokenThroughput(update.threadId, update.turnId, true)
+      turnTokenThroughputByThreadId.get(update.threadId)!.lastTotal = total
+      return
+    }
+    if (tracker.turnId !== update.turnId) {
+      if (tracker.priorTurnId === update.turnId && tracker.lastTotal === null) {
+        tracker.baselineOutputTokens = Math.max(tracker.baselineOutputTokens ?? 0, total)
       }
       return
     }
-    if (!throughput) {
-      if (activeTurnId !== update.turnId && summary?.turnId !== update.turnId) return
-      throughput = {
-        turnId: update.turnId,
-        priorTurnId: null,
-        baselineOutputTokens: null,
-        outputTokens: null,
-        inputTokens: null,
-        reasoningOutputTokens: null,
-        prefillDurationMs: null,
-        decodeMessageId: null,
-        decodeLastDeltaAtMs: null,
-        decodeDurationMs: 0,
-        decodeSegmentCount: 0,
-        phase: 'inferBaseline',
-      }
+    if (tracker.lastTotal !== null && total < tracker.lastTotal) tracker.invalid = true
+    tracker.lastTotal = total
+    if (tracker.baselineOutputTokens === null && total === update.usage.last.outputTokens) {
+      tracker.baselineOutputTokens = 0
     }
-    if (throughput.phase === 'invalid') return
-
-    const lastOutputTokens = update.usage.last.outputTokens
-    let baselineOutputTokens = throughput.baselineOutputTokens
-    if (baselineOutputTokens === null) {
-      if (throughput.phase === 'observeBaseline') {
-        baselineOutputTokens = totalOutputTokens
-      } else {
-        const inferredBaseline = totalOutputTokens - lastOutputTokens
-        baselineOutputTokens = Number.isSafeInteger(inferredBaseline) && inferredBaseline >= 0
-          ? inferredBaseline
-          : null
-      }
-    }
-
-    const previousTotalOutputTokens = baselineOutputTokens === null
-      ? null
-      : baselineOutputTokens + (throughput.outputTokens ?? 0)
-    const outputTokens = baselineOutputTokens === null
-      ? null
-      : totalOutputTokens - baselineOutputTokens
-    const invalid = (
-      previousTotalOutputTokens !== null && totalOutputTokens < previousTotalOutputTokens
-    ) || !(
-      typeof outputTokens === 'number' &&
-      Number.isSafeInteger(outputTokens) &&
-      outputTokens >= 0
-    )
-    const validOutputTokens = invalid ? null : outputTokens
-
-    turnTokenThroughputByThreadId.set(update.threadId, {
-      ...throughput,
-      baselineOutputTokens,
-      outputTokens: validOutputTokens,
-      inputTokens: update.usage.last.inputTokens,
-      reasoningOutputTokens: update.usage.last.reasoningOutputTokens,
-      phase: invalid ? 'invalid' : 'tracking',
-    })
+    const delta = tracker.baselineOutputTokens === null ? null : total - tracker.baselineOutputTokens
+    if (delta === null || !Number.isSafeInteger(delta) || delta < 0) tracker.invalid = true
+    tracker.outputTokens = tracker.invalid ? null : delta
     turnTokenThroughputRevision.value += 1
 
     if (summary?.turnId === update.turnId) {
       setTurnSummaryForThread(update.threadId, {
         ...summary,
-        outputTokens: validOutputTokens && validOutputTokens > 0 ? validOutputTokens : undefined,
-        inputTokens: update.usage.last.inputTokens,
-        reasoningOutputTokens: update.usage.last.reasoningOutputTokens,
+        outputTokens: tracker.outputTokens || undefined,
       })
     }
   }
@@ -5683,11 +5578,7 @@ export function useDesktopState() {
         durationMs,
         completedAtIso: new Date(completedTurn.completedAtMs).toISOString(),
         outputTokens: outputTokens && outputTokens > 0 ? outputTokens : undefined,
-        inputTokens: throughput?.inputTokens ?? undefined,
-        reasoningOutputTokens: throughput?.reasoningOutputTokens ?? undefined,
-        prefillDurationMs: throughput?.prefillDurationMs ?? undefined,
-        decodeDurationMs: throughput?.decodeDurationMs,
-        decodeSegmentCount: throughput?.decodeSegmentCount,
+        firstTextMs: throughput?.turnId === completedTurn.turnId ? throughput.firstTextMs ?? undefined : undefined,
       }, completedTurn.status === 'completed')
       if (activeTurnIdByThreadId.value[completedTurn.threadId]) {
         activeTurnIdByThreadId.value = omitKey(activeTurnIdByThreadId.value, completedTurn.threadId)
@@ -5842,7 +5733,7 @@ export function useDesktopState() {
     const liveAgentMessageDelta = readAgentMessageDelta(notification)
     if (liveAgentMessageDelta) {
       liveOrder.note(notificationThreadId, liveAgentMessageDelta.messageId)
-      observeTurnTextDelta(notificationThreadId, liveAgentTurnId, liveAgentMessageDelta.messageId)
+      observeTurnTextDelta(notificationThreadId, liveAgentTurnId, liveAgentMessageDelta.delta)
       queueAgentTextDelta(notificationThreadId, liveAgentMessageDelta.messageId, liveAgentTurnId, liveAgentMessageDelta.delta)
     }
 
@@ -8689,6 +8580,10 @@ export function useDesktopState() {
       if (epoch !== pollingEpoch) return
       if (notification.method === 'ready') {
         clearAllTransientTurnErrors()
+        if (connected) {
+          turnTokenThroughputByThreadId.clear()
+          turnTokenThroughputRevision.value += 1
+        }
         void recoverBridgeState(epoch, sideConversationThreadId.value, connected)
         connected = true
         return
