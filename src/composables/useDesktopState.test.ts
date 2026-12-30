@@ -3787,6 +3787,23 @@ describe('shared manual models', () => {
     expect(state.selectableModelIds.value).toEqual(['auto-model'])
   })
 
+  it('returns to the recommendation after deletion without saving it as a manual choice', async () => {
+    let recommended = 'second'
+    gatewayMocks.getAvailableModelIds.mockImplementation(async ({ onModelCatalog }) => {
+      const ids = ['first', 'second']
+      onModelCatalog(ids.map(id => ({ id, isDefault: id === recommended, supportedReasoningEfforts: [] })))
+      return ids
+    })
+    const state = useDesktopState()
+    await state.refreshAncillaryState()
+    await state.addManualModel('vendor/custom', '')
+    await state.removeManualModel('vendor/custom')
+    expect(state.readModelIdForThread('')).toBe('second')
+    recommended = 'first'
+    await state.refreshAncillaryState()
+    expect(state.readModelIdForThread('')).toBe('first')
+  })
+
   it('adds to the side conversation without changing its parent and preserves the side model after removal', async () => {
     gatewayMocks.getThreadDetail.mockResolvedValue({
       model: 'auto-model', modelProvider: 'provider-a', messages: [], inProgress: false,

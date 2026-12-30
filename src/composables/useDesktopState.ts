@@ -2680,21 +2680,23 @@ export function useDesktopState() {
     return ''
   }
 
+  const newThreadSelection = computed(() => {
+    const provider = normalizeProviderContextId(activeProviderId.value)
+    const account = activeAccountStorageId.value
+    const contextId = toProviderModelContextId(provider, account)
+    const defaults = newThreadDefaults.value?.contextId === contextId ? newThreadDefaults.value : undefined
+    const model = normalizeStoredModelId(selectedModelIdByContext.value[contextId])
+      || (provider === 'codex' ? readSelectedModel(selectedModelIdByContext.value, '') : '')
+      || defaults?.model || manualModelIds.value[0] || ''
+    const effort = readSelectedReasoningEffort(selectedReasoningEffortByContext.value, '', provider, account)
+      || defaults?.efforts[model] || defaults?.configuredEffort || 'medium'
+    return { model, effort }
+  })
+
   function readModelIdForThread(threadId: string): string {
-    const contextId = toThreadContextId(threadId)
-    if (contextId === NEW_THREAD_COLLABORATION_MODE_CONTEXT) {
-      const normalizedProviderId = normalizeProviderContextId(activeProviderId.value)
-      const providerContextId = toProviderModelContextId(normalizedProviderId, activeAccountStorageId.value)
-      const providerModelId = providerContextId
-        ? normalizeStoredModelId(selectedModelIdByContext.value[providerContextId])
-        : ''
-      if (providerModelId) return providerModelId
-      const defaults = newThreadDefaults.value
-      if (defaults?.contextId === providerContextId) {
-        return readSelectedModel(selectedModelIdByContext.value, threadId) || defaults.model
-      }
-    }
-    return readSelectedModel(selectedModelIdByContext.value, threadId).trim()
+    return isNewThreadContextId(toThreadContextId(threadId))
+      ? newThreadSelection.value.model
+      : readSelectedModel(selectedModelIdByContext.value, threadId)
   }
 
   function readProviderIdForThread(threadId: string): string {
@@ -2710,16 +2712,9 @@ export function useDesktopState() {
   }
 
   function readReasoningEffortForThread(threadId: string): ReasoningEffort | '' {
-    const saved = readSelectedReasoningEffort(
-      selectedReasoningEffortByContext.value,
-      threadId,
-      readProviderIdForThread(threadId),
-      activeAccountStorageId.value,
-    )
-    if (saved || !isNewThreadContextId(toThreadContextId(threadId))) return saved
-    const defaults = newThreadDefaults.value
-    if (defaults?.contextId !== toProviderModelContextId(activeProviderId.value, activeAccountStorageId.value)) return ''
-    return defaults.efforts[readModelIdForThread(threadId)] || defaults.configuredEffort
+    return isNewThreadContextId(toThreadContextId(threadId))
+      ? newThreadSelection.value.effort
+      : readSelectedReasoningEffort(selectedReasoningEffortByContext.value, threadId)
   }
 
   function ensureAvailableModelIds(...modelIds: string[]): void {
@@ -2746,15 +2741,6 @@ export function useDesktopState() {
     }
   }
 
-  function readProviderCompatibleSelectedModel(modelId: string): string {
-    const normalizedModelId = modelId.trim()
-    if (normalizedModelId) {
-      ensureAvailableModelIds(normalizedModelId)
-      return normalizedModelId
-    }
-    return availableModelIds.value[0] ?? ''
-  }
-
   function setSelectedThreadId(nextThreadId: string, options: { persist?: boolean } = {}): void {
     if (selectedThreadId.value === nextThreadId) return
     flushPendingContentDeltas()
@@ -2770,9 +2756,7 @@ export function useDesktopState() {
     if (options.persist !== false) {
       saveSelectedThreadId(nextThreadId)
     }
-    selectedModelId.value = readProviderCompatibleSelectedModel(readModelIdForThread(nextThreadId))
-    selectedReasoningEffort.value = readReasoningEffortForThread(nextThreadId) || 'medium'
-    ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
+    syncSelectedModel()
     selectedCollaborationMode.value = readSelectedCollaborationMode(
       selectedCollaborationModeByContext.value,
       nextThreadId,
@@ -2780,6 +2764,14 @@ export function useDesktopState() {
     activeReasoningItemIdByThreadId.clear()
     shouldAutoScrollOnNextAgentEvent = false
     void loadThreadGoal(nextThreadId)
+  }
+
+  function syncSelectedModel(): void {
+    const threadId = selectedThreadId.value
+    selectedModelId.value = readModelIdForThread(threadId) || (threadId ? availableModelIds.value[0] ?? '' : '')
+    selectedReasoningEffort.value = readReasoningEffortForThread(threadId) || 'medium'
+    ensureAvailableModelIds(selectedModelId.value)
+    ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
   }
 
   function setSelectedModelIdForThread(threadId: string, modelId: string): void {
@@ -2806,12 +2798,7 @@ export function useDesktopState() {
       selectedModelIdByContext.value = nextModelMap
     }
     if (contextId === toThreadContextId(selectedThreadId.value)) {
-      selectedModelId.value = readModelIdForThread(selectedThreadId.value)
-      if (isNewThreadContextId(contextId)) {
-        selectedReasoningEffort.value = readReasoningEffortForThread(threadId) || 'medium'
-      }
-      ensureAvailableModelIds(selectedModelId.value)
-      ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
+      syncSelectedModel()
     } else {
       ensureAvailableModelIds(normalizedModelId)
     }
@@ -3220,10 +3207,11 @@ export function useDesktopState() {
     manualModelsRevision += 1
     manualModelsError.value = ''
     try {
-      manualModelIds.value = await saveManualModelId(modelId, true)
+      const remaining = await saveManualModelId(modelId, true)
+      const removingSelection = newThreadSelection.value.model === modelId
+      manualModelIds.value = remaining
       manualModelsLoaded = true
       if (automaticModelIds.value.includes(modelId)) return
-      const draftModelId = readModelIdForThread('')
       const keepCurrentThreadModel = Boolean(selectedThreadId.value) && selectedModelId.value === modelId
       const keepSideModel = Boolean(sideConversationThreadId.value) && sideConversationModelId.value === modelId
       retainedModelIds.value = retainedModelIds.value.filter((id) => id !== modelId)
@@ -3236,11 +3224,10 @@ export function useDesktopState() {
       }
       selectedModelIdByContext.value = nextModelMap
       saveSelectedModelMap(nextModelMap)
-      if (draftModelId === modelId) {
-        const runtimeContextId = toProviderModelContextId(activeProviderId.value, activeAccountStorageId.value)
-        const automaticFallback = loadedModelContextId === runtimeContextId ? automaticModelIds.value[0] : ''
-        setSelectedModelIdForThread('', automaticFallback || manualModelIds.value[0] || '')
-      }
+      if (!removingSelection) return
+      const defaults = newThreadDefaults.value
+      if (defaults && (defaults.model === modelId || loadedModelContextId !== defaults.contextId)) defaults.model = ''
+      if (!selectedThreadId.value) syncSelectedModel()
     } catch (unknownError) {
       manualModelsError.value = unknownError instanceof Error ? unknownError.message : 'Failed to save manual models'
     } finally {
@@ -3300,91 +3287,70 @@ export function useDesktopState() {
       await manualRefresh
       if (!isCurrentRequest()) return
       automaticModelIds.value = discoveredIds
-      const modelIds = [...new Set([...discoveredIds, ...manualModelIds.value])]
-      availableModelReasoningEfforts.value = Object.fromEntries(
-        catalog.map(({ id, supportedReasoningEfforts }) => [id, supportedReasoningEfforts]),
-      )
-      const providerModelContextId = toProviderModelContextId(targetProviderId, accountId)
-      const providerScopedModelId = providerModelContextId
-        ? normalizeStoredModelId(selectedModelIdByContext.value[providerModelContextId])
-        : ''
-      const threadScopedModelId = normalizeStoredModelId(
-        selectedModelIdByContext.value[selectedThreadContextId],
-      )
-      const configuredModelId = targetProviderId === normalizedProviderId
-        ? normalizedConfiguredModelId
-        : ''
-      const isNewThreadContext = selectedThreadContextId === NEW_THREAD_COLLABORATION_MODE_CONTEXT
-      const catalogModelIds = new Set(modelIds)
+      const catalogModelIds = new Set([...discoveredIds, ...manualModelIds.value])
+      const isRuntimeProvider = targetProviderId === normalizedProviderId
+      const configuredModelId = isRuntimeProvider ? normalizedConfiguredModelId : ''
       const allowConfiguredFallback = isProviderBacked && !options?.providerChanged && Boolean(configuredModelId)
       const validConfiguredModelId = catalogModelIds.has(configuredModelId) || allowConfiguredFallback
         ? configuredModelId
         : ''
-      const savedNewThreadModelId = modelIds.length === 0 || !manualModelsLoaded
-        ? providerScopedModelId || (targetProviderId === 'codex' ? threadScopedModelId : '')
-        : catalogModelIds.has(providerScopedModelId)
-          ? providerScopedModelId
-          : targetProviderId === 'codex' && catalogModelIds.has(threadScopedModelId) ? threadScopedModelId : ''
-      const defaultModel = catalog.find(model => model.isDefault)?.id || validConfiguredModelId || modelIds[0] || ''
-      const configuredEffort = targetProviderId === normalizedProviderId
+      const configuredEffort = isRuntimeProvider
         ? normalizeStoredReasoningEffort(currentConfig.reasoningEffort)
         : ''
-      const efforts: Record<string, ReasoningEffort> = createStringKeyedRecord()
+      const supportedByModel = createStringKeyedRecord<ReasoningEffort[]>()
+      const efforts = createStringKeyedRecord<ReasoningEffort>()
+      let recommendedModel = ''
       for (const model of catalog) {
+        if (model.isDefault && !recommendedModel) recommendedModel = model.id
         const supported = model.supportedReasoningEfforts
+        supportedByModel[model.id] = supported
         const preferred = model.defaultReasoningEffort || configuredEffort || 'medium'
         efforts[model.id] = !supported.length || supported.includes(preferred) ? preferred : supported[0]
       }
+      availableModelReasoningEfforts.value = supportedByModel
+      const defaultModel = recommendedModel || validConfiguredModelId || discoveredIds[0] || ''
       // Keep catalog defaults separate from explicit choices saved in local storage.
-      if (targetProviderId === normalizedProviderId) {
+      if (isRuntimeProvider) {
         newThreadDefaults.value = { contextId: modelContextId, model: defaultModel, efforts, configuredEffort }
       }
-      const selectedModel = isNewThreadContext
-        ? savedNewThreadModelId || defaultModel
-        : threadScopedModelId || validConfiguredModelId || defaultModel
-      retainedModelIds.value = [...new Set([selectedModel, sideConversationModelId.value]
-        .filter((id) => Boolean(id) && !catalogModelIds.has(id)))]
-      if (isNewThreadContext) {
-        if (readModelIdForThread(targetThreadId) !== selectedModel) {
-          setSelectedModelIdForThread(targetThreadId, savedNewThreadModelId)
+      if (isNewThreadContextId(selectedThreadContextId)) {
+        const selected = newThreadSelection.value.model
+        if (selected && catalogModelIds.size && manualModelsLoaded && !catalogModelIds.has(selected) && selected !== defaultModel) {
+          const legacy = normalizeStoredModelId(selectedModelIdByContext.value[selectedThreadContextId])
+          setSelectedModelIdForThread('', targetProviderId === 'codex' && catalogModelIds.has(legacy) ? legacy : '')
+        } else syncSelectedModel()
+      } else {
+        const model = normalizeStoredModelId(selectedModelIdByContext.value[selectedThreadContextId])
+          || validConfiguredModelId || defaultModel || manualModelIds.value[0] || ''
+        selectedModelId.value = model
+        const saved = readReasoningEffortForThread(targetThreadId)
+        if (saved) {
+          selectedReasoningEffort.value = saved
+          ensureAvailableReasoningEffort(model, saved)
+        } else {
+          setSelectedReasoningEffortForThread(targetThreadId, efforts[model] || configuredEffort || 'medium')
         }
-        selectedModelId.value = selectedModel
-      } else {
-        selectedModelId.value = readProviderCompatibleSelectedModel(selectedModel)
-        ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
+        if (!isRuntimeProvider && normalizedConfiguredModelId && !newThreadSelection.value.model) {
+          newThreadDefaults.value = {
+            contextId: toProviderModelContextId(normalizedProviderId, accountId),
+            model: normalizedConfiguredModelId,
+            efforts: createStringKeyedRecord(),
+            configuredEffort: normalizeStoredReasoningEffort(currentConfig.reasoningEffort),
+          }
+        }
       }
-
-      const runtimeModelContextId = toProviderModelContextId(normalizedProviderId, accountId)
-      if (
-        targetProviderId !== normalizedProviderId && normalizedConfiguredModelId
-        && !normalizeStoredModelId(selectedModelIdByContext.value[runtimeModelContextId])
-      ) {
-        const nextModelMap = cloneStringKeyedRecord(selectedModelIdByContext.value)
-        nextModelMap[runtimeModelContextId] = normalizedConfiguredModelId
-        selectedModelIdByContext.value = nextModelMap
-        saveSelectedModelMap(nextModelMap)
-      }
-
-      const storedEffort = readSelectedReasoningEffort(
-        selectedReasoningEffortByContext.value,
-        targetThreadId,
-        targetProviderId,
-        accountId,
-      )
-      const selectedEffort = storedEffort || efforts[selectedModel] || configuredEffort || 'medium'
-      if (!storedEffort && !isNewThreadContext) {
-        setSelectedReasoningEffortForThread(targetThreadId, selectedEffort)
-      } else {
-        selectedReasoningEffort.value = selectedEffort
-        ensureAvailableReasoningEffort(selectedModel, selectedEffort)
-      }
+      retainedModelIds.value = [...new Set([selectedModelId.value, sideConversationModelId.value]
+        .filter((id) => Boolean(id) && !catalogModelIds.has(id)))]
     } catch (unknownError) {
       if (!isCurrentRequest()) return
       if (targetProviderId !== undefined) {
         // Catalog failure must not hide saved preferences or write a fallback over them.
         const storedModelId = readModelIdForThread(targetThreadId)
         const storedEffort = readReasoningEffortForThread(targetThreadId)
-        if (storedModelId) selectedModelId.value = readProviderCompatibleSelectedModel(storedModelId)
+        if (storedModelId) {
+          selectedModelId.value = storedModelId
+          ensureAvailableModelIds(storedModelId)
+        }
         if (storedEffort) selectedReasoningEffort.value = storedEffort
         ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
       }
@@ -7417,9 +7383,7 @@ export function useDesktopState() {
     turnTokenThroughputByThreadId.clear()
     modelPreferencesRequestEpoch += 1
     const threadId = selectedThreadId.value
-    selectedModelId.value = readProviderCompatibleSelectedModel(readModelIdForThread(threadId))
-    selectedReasoningEffort.value = readReasoningEffortForThread(threadId) || 'medium'
-    ensureAvailableReasoningEffort(selectedModelId.value, selectedReasoningEffort.value)
+    syncSelectedModel()
     void loadThreadGoal(threadId, { force: true })
   }
 
@@ -8068,8 +8032,7 @@ export function useDesktopState() {
 
     const nextText = text.trim()
     const targetCwd = cwd.trim()
-    const selectedModel = readModelIdForThread(NEW_THREAD_COLLABORATION_MODE_CONTEXT).trim()
-    const selectedEffort = readReasoningEffortForThread(NEW_THREAD_COLLABORATION_MODE_CONTEXT) || 'medium'
+    const { model: selectedModel, effort: selectedEffort } = newThreadSelection.value
     const selectedMode = selectedCollaborationMode.value
     if (!nextText && imageUrls.length === 0 && fileAttachments.length === 0) return ''
 
