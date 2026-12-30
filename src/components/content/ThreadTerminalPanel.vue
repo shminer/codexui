@@ -64,18 +64,20 @@
         <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('pageDown')">
           <IconTablerArrowUp class="size-4 rotate-180 md:hidden" /> PgDn
         </button>
-        <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow left" title="Arrow left" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowLeft')">
-          <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-left" />
-        </button>
-        <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow up" title="Arrow up" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowUp')">
-          <IconTablerArrowUp class="thread-terminal-shortcut-arrow" />
-        </button>
-        <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow down" title="Arrow down" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowDown')">
-          <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-down" />
-        </button>
-        <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow right" title="Arrow right" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowRight')">
-          <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-right" />
-        </button>
+        <div class="thread-terminal-arrows">
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow left" title="Arrow left" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowLeft')">
+            <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-left" />
+          </button>
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow up" title="Arrow up" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowUp')">
+            <IconTablerArrowUp class="thread-terminal-shortcut-arrow" />
+          </button>
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow down" title="Arrow down" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowDown')">
+            <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-down" />
+          </button>
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow right" title="Arrow right" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowRight')">
+            <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-right" />
+          </button>
+        </div>
       </div>
       <div class="thread-terminal-resize-handle" role="separator" aria-label="Resize terminal" @pointerdown="onTerminalResizePointerDown">
         <IconTablerMaximize class="thread-terminal-resize-icon" />
@@ -963,6 +965,10 @@ function readString(value: unknown): string {
   @apply border-cyan-400 bg-cyan-500 text-zinc-950;
 }
 
+.thread-terminal-arrows {
+  display: contents;
+}
+
 .thread-terminal-shortcut-icon {
   @apply w-8 min-w-8 px-0;
 }
@@ -993,12 +999,16 @@ function readString(value: unknown): string {
 }
 
 @media (max-width: 767px) {
-  .thread-terminal-shortcut {
-    @apply h-10 min-w-10 gap-1 touch-manipulation;
+  .thread-terminal-shortcuts {
+    @apply grid grid-cols-5 pr-1.5;
   }
 
-  .thread-terminal-shortcuts {
-    @apply gap-1.5 pr-10;
+  .thread-terminal-shortcut {
+    @apply h-10 w-full min-w-0 flex-col px-0 touch-manipulation;
+  }
+
+  .thread-terminal-arrows {
+    @apply col-span-full grid grid-cols-4 gap-1 pr-9;
   }
 
   .thread-terminal-header {

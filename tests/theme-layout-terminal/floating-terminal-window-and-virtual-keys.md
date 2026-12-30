@@ -1,5 +1,7 @@
 ### Floating terminal window and virtual keys
 
+在明暗主题下分别使用 320px、375px 和桌面宽度，打开终端并拖到最窄。手机端首行应为 Tab、Ctrl、Esc、PgUp、PgDn，第二行放四个方向键，按钮不遮挡缩放手柄。桌面保持原排布。完成后关闭测试终端。
+
 手机翻页复查：准备多屏终端输出，隐藏键盘后轻触 PgUp、PgDn，应在本地翻页且键盘不弹出。备用缓冲区程序及先按 Ctrl 再翻页时应收到原生按键。检查 320px 下按钮不与右下角手柄重叠，退出测试终端。
 
 #### Feature/Change Name

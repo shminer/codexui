@@ -7,6 +7,9 @@ describe('ThreadTerminalPanel floating terminal wiring', () => {
 
     expect(source).toMatch(/<Teleport to="body">\s*<section\s+class="thread-terminal-panel"/u)
     expect(source).toContain('thread-terminal-shortcuts')
+    expect(source).toContain('class="thread-terminal-arrows"')
+    expect(source).toContain('grid grid-cols-5')
+    expect(source).toContain('col-span-full grid grid-cols-4')
     expect(source).toContain('onTerminalHeaderPointerDown')
     expect(source).toContain('class="thread-terminal-drag-handle"')
     expect(source).toContain('@pointerdown.stop="onTerminalHeaderPointerDown"')
