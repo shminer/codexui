@@ -4,11 +4,12 @@
       class="composer-dropdown-trigger"
       type="button"
       :title="triggerAccessibleLabel"
-      :aria-label="triggerLabel ? undefined : triggerAccessibleLabel"
+      :aria-label="compact || !triggerLabel ? triggerAccessibleLabel : undefined"
+      :aria-expanded="isOpen"
       :disabled="disabled"
       @click="onToggle"
     >
-      <span v-if="triggerLabel" class="mr-auto shrink-0 pr-2 font-medium">{{ triggerLabel }}</span>
+      <span v-if="triggerLabel && !compact" class="mr-auto shrink-0 pr-2 font-medium">{{ triggerLabel }}</span>
       <component :is="selectedPrefixIcon" v-if="selectedPrefixIcon" class="composer-dropdown-prefix-icon" />
       <span v-if="!iconOnly" class="composer-dropdown-value">{{ selectedLabel }}</span>
       <IconTablerChevronDown class="composer-dropdown-chevron" />
@@ -98,6 +99,7 @@ const props = defineProps<{
   options: DropdownOption[]
   placeholder?: string
   triggerLabel?: string
+  compact?: boolean
   disabled?: boolean
   selectedPrefixIcon?: Component | null
   iconOnly?: boolean
@@ -141,7 +143,10 @@ const iconOnly = computed(() => props.iconOnly === true)
 const enableSearch = computed(() => props.enableSearch === true)
 const searchPlaceholderText = computed(() => props.searchPlaceholder?.trim() || 'Quick search projects')
 const emptyText = computed(() => props.emptyLabel?.trim() || 'No results')
-const triggerAccessibleLabel = computed(() => selectedLabel.value || props.placeholder?.trim() || 'Select option')
+const triggerAccessibleLabel = computed(() => {
+  const label = selectedLabel.value || props.placeholder?.trim() || 'Select option'
+  return props.compact && props.triggerLabel && label !== props.triggerLabel ? `${props.triggerLabel} · ${label}` : label
+})
 const filteredOptions = computed(() => {
   const query = searchQuery.value.trim().toLowerCase()
   if (!query) return props.options
@@ -214,6 +219,10 @@ function addLayoutListeners(): void {
   layoutWindow = props.ownerDocument?.defaultView ?? window
   layoutWindow.addEventListener('resize', updateMenuPosition)
   layoutWindow.addEventListener('scroll', updateMenuPosition, true)
+  if (props.compact) {
+    layoutWindow.addEventListener('focusin', onOutsideInteraction)
+    layoutWindow.addEventListener('keydown', onCompactEscape, true)
+  }
   isLayoutListenerAttached = true
 }
 
@@ -221,6 +230,8 @@ function removeLayoutListeners(): void {
   if (!isLayoutListenerAttached || typeof window === 'undefined') return
   layoutWindow?.removeEventListener('resize', updateMenuPosition)
   layoutWindow?.removeEventListener('scroll', updateMenuPosition, true)
+  layoutWindow?.removeEventListener('focusin', onOutsideInteraction)
+  layoutWindow?.removeEventListener('keydown', onCompactEscape, true)
   layoutWindow = null
   isLayoutListenerAttached = false
 }
@@ -239,7 +250,15 @@ function onEscapeSearch(): void {
   isOpen.value = false
 }
 
-function onDocumentPointerDown(event: PointerEvent): void {
+function onCompactEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  isOpen.value = false
+  rootRef.value?.querySelector('button')?.focus()
+}
+
+function onOutsideInteraction(event: Event): void {
   if (!isOpen.value) return
   const root = rootRef.value
   if (!root) return
@@ -253,6 +272,7 @@ function onDocumentPointerDown(event: PointerEvent): void {
 
 watch(isOpen, (open) => {
   if (!open) {
+    if (props.compact) searchQuery.value = ''
     removeLayoutListeners()
     menuWrapStyle.value = {}
     return
@@ -273,8 +293,8 @@ let layoutWindow: Window | null = null
 watch(() => props.ownerDocument?.defaultView ?? window, (ownerWindow, _previous, onCleanup) => {
   isOpen.value = false
   removeLayoutListeners()
-  ownerWindow.addEventListener('pointerdown', onDocumentPointerDown)
-  onCleanup(() => ownerWindow.removeEventListener('pointerdown', onDocumentPointerDown))
+  ownerWindow.addEventListener('pointerdown', onOutsideInteraction)
+  onCleanup(() => ownerWindow.removeEventListener('pointerdown', onOutsideInteraction))
 }, { immediate: true })
 
 onBeforeUnmount(() => {

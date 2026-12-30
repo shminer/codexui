@@ -6,21 +6,22 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 #### Prerequisites/Setup
 1. Dev server running (`pnpm run dev`)
 2. A thread that can produce a long enough response to interact with the composer while the assistant is responding
-3. At least one installed skill or saved prompt
+3. 准备一个已启用的技能和一个同名临时提示词，另备一个支持多档思考强度的模型。
 4. Light theme and dark theme are available from the appearance switcher
 
 #### Steps
 1. In light theme, send a message that starts an assistant response.
 2. While the response is still streaming, type a follow-up draft in the composer.
-3. Open the model dropdown and select a different model.
-4. Open the skills dropdown and select a skill or saved prompt.
-5. Open the thinking dropdown and select a different value.
+3. 单击模型名，搜索并切换模型。再打开模型列表，直接点思考强度，按 Escape 关闭。
+4. 输入 `/` 和同名关键词，用上下键、Enter 和 Tab 分别选中技能和提示词。
+5. 单击思考强度，选择当前模型支持的另一档。
 6. Open the attachment menu and toggle plan mode.
 7. Verify the stop button and send/queue behavior still match the in-progress turn state.
 8. Switch to dark theme and repeat steps 1 through 7.
-9. 在 320px 和 375px 宽度下打开手机键盘，选择长模型名、Extra high 和一个长名称技能。点击组合按钮，分别操作模型、思考强度和技能，再点击菜单外部。
-10. 输入多行草稿，切换全屏再退出。保留草稿和技能，切换到 768px 以上桌面宽度。分别使用组合菜单和输入框中的 `/` 选择同一技能，切换回手机宽度。
+9. 在 320px 和 375px 宽度下打开手机键盘，选择长模型名、Extra high 和一个长名称技能。切换「+」菜单中的 Fast 开关，分别打开两个下拉框，再点击外部。
+10. 输入多行草稿，切换全屏再退出。保留草稿和技能，切换到 768px 以上桌面宽度。通过 `/` 再次选择同一技能，切换回手机宽度。
 11. 在 360px 和 700px 宽度下分别打开新对话和已有对话，检查浅色、深色及有排队消息时的底栏，再打开侧窗和全屏编辑。
+12. 在主对话、侧窗和独立窗口中，输入「前文 /关键词 后文」，将光标置于关键词末尾，选择提示词。再用 `/` 新建提示词，重新搜索后先取消删除，再确认删除。用 `@` 添加文件。
 
 #### Expected Results
 - The message textarea remains editable while the assistant is responding.
@@ -28,9 +29,11 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 - Selected controls update the composer state for the next submitted or queued message.
 - Stop remains available while no draft content is present, and the submit button switches to the configured steer/queue behavior when draft content exists.
 - Light-theme and dark-theme controls remain readable and do not overlap.
-- 手机正文独占一行，工具栏从左到右为加号、模型与思考强度组合按钮、侧窗、发送或停止按钮。长模型名不挤出右侧按钮，键盘弹出时技能搜索框可见，长候选列表可滚动。
-- 桌面保留上方输入和底部工具栏，组合菜单与手机一致。切换布局和全屏时草稿、技能与参数不丢失，技能不重复添加，所有按钮均在边框内。
+- 点击模型名或思考强度直接打开对应列表，同一时间只显示一个。选择、点击外部或按 Escape 后关闭。Fast 闪电随开关显示，长模型名省略，思考强度与右侧操作完整可见。
+- 桌面与手机交互一致。切换布局和全屏时草稿、技能与参数不丢失。同名候选标明类型，技能排在前面且不重复添加，长列表可滚动。
+- 选择或新建提示词只替换光标处的斜杠和关键词，保留前后文字，光标位于插入文本末尾。仅提示词可删除，取消删除不改变列表，确认后该项消失，草稿不变。文件引用仍正常。
 - 手机主对话底栏和队列铺满左右两侧，只有顶部细分隔线，无外框、阴影或横向滚动。侧窗保留原有边距，手机主对话全屏编辑的工具栏保持可见。
 
 #### Rollback/Cleanup
 - Remove any disposable queued messages or test skill selections from the thread.
+- 删除临时提示词，恢复原模型、思考强度、Fast、计划模式、主题和窗口宽度。

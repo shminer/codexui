@@ -107,36 +107,59 @@
         </div>
         <div v-if="mention" ref="mentionListRef" class="thread-composer-file-mentions">
           <template v-if="suggestions.length > 0">
-            <button
-              v-for="(item, index) in suggestions"
-              :key="item.path"
-              class="thread-composer-file-mention-row"
-              :class="{ 'is-active': index === highlightedIndex }"
-              :aria-current="index === highlightedIndex"
-              type="button"
-              @mousedown.prevent
-              @click="applyMention(item)"
-            >
-              <span v-if="'name' in item" class="min-w-0">
-                <span class="block truncate font-medium">/{{ item.name }}</span>
-                <span v-if="item.description" class="block truncate opacity-70">{{ item.description }}</span>
-              </span>
-              <span
-                v-else-if="getMentionBadgeText(item.path)"
-                class="thread-composer-file-mention-icon-badge"
-                :class="`is-${getMentionBadgeClass(item.path)}`"
+            <div v-for="(item, index) in suggestions" :key="item.path" class="flex items-center">
+              <button
+                class="thread-composer-file-mention-row"
+                :class="{ 'is-active': index === highlightedIndex }"
+                :aria-current="index === highlightedIndex"
+                type="button"
+                @mousedown.prevent
+                @click="applyMention(item)"
               >
-                {{ getMentionBadgeText(item.path) }}
-              </span>
-              <span v-else-if="isMarkdownFile(item.path)" class="thread-composer-file-mention-icon-markdown">↓</span>
-              <IconTablerFilePencil v-else class="thread-composer-file-mention-icon-file" />
-              <span v-if="!mention.skill" class="thread-composer-file-mention-text">
-                <span class="thread-composer-file-mention-name">{{ getMentionFileName(item.path) }}</span>
-                <span v-if="getMentionDirName(item.path)" class="thread-composer-file-mention-dir">{{ getMentionDirName(item.path) }}</span>
-              </span>
-            </button>
+                <span v-if="'name' in item" class="min-w-0 flex-1">
+                  <span class="block truncate font-medium">/{{ item.name }}</span>
+                  <span v-if="item.description" class="block truncate opacity-70">{{ item.description }}</span>
+                </span>
+                <span
+                  v-else-if="getMentionBadgeText(item.path)"
+                  class="thread-composer-file-mention-icon-badge"
+                  :class="`is-${getMentionBadgeClass(item.path)}`"
+                >
+                  {{ getMentionBadgeText(item.path) }}
+                </span>
+                <span v-else-if="isMarkdownFile(item.path)" class="thread-composer-file-mention-icon-markdown">↓</span>
+                <IconTablerFilePencil v-else class="thread-composer-file-mention-icon-file" />
+                <span v-if="!mention.skill" class="thread-composer-file-mention-text">
+                  <span class="thread-composer-file-mention-name">{{ getMentionFileName(item.path) }}</span>
+                  <span v-if="getMentionDirName(item.path)" class="thread-composer-file-mention-dir">{{ getMentionDirName(item.path) }}</span>
+                </span>
+                <span v-if="'name' in item" class="shrink-0 opacity-70">{{ t('content' in item ? 'Prompt' : 'Skill') }}</span>
+              </button>
+              <button
+                v-if="'content' in item"
+                type="button"
+                class="inline-flex size-8 shrink-0 items-center justify-center rounded-md hover:text-rose-500"
+                :title="t('Remove prompt')"
+                :aria-label="t('Remove prompt') + ' ' + item.name"
+                :disabled="isSavingPrompt"
+                @mousedown.prevent
+                @click="onRemovePrompt(item)"
+              >
+                <IconTablerTrash class="size-4" />
+              </button>
+            </div>
           </template>
-          <div v-else class="thread-composer-file-mention-empty">{{ t(mention.skill ? 'No matching skills' : 'No matching files') }}</div>
+          <div v-else class="thread-composer-file-mention-empty">{{ t(mention.skill ? 'No matching skills or prompts' : 'No matching files') }}</div>
+          <button
+            v-if="mention.skill"
+            type="button"
+            class="thread-composer-file-mention-row thread-composer-add-prompt"
+            :disabled="isSavingPrompt"
+            @mousedown.prevent
+            @click="onCreatePrompt"
+          >
+            <span aria-hidden="true">+</span>{{ t('Add new prompt') }}
+          </button>
         </div>
         <textarea
           ref="inputRef"
@@ -407,74 +430,44 @@
           </div>
         </div>
 
-        <div ref="configRootRef" class="thread-composer-settings" @keydown.esc="isConfigOpen = false">
-          <button
-            type="button"
-            class="thread-composer-config-trigger"
+        <div :key="activeThreadId" class="thread-composer-settings">
+          <ComposerDropdown
+            :trigger-label="t('Model')"
+            :owner-document="ownerDocument"
+            class="thread-composer-model"
+            compact
+            teleport-menu
+            :model-value="selectedModel"
+            :options="modelOptions"
+            :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
+            :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
+            open-direction="up"
             :disabled="isComposerConfigDisabled"
-            :aria-expanded="isConfigOpen"
-            @click="isConfigOpen = !isConfigOpen"
-          >
-            <IconTablerBolt v-if="selectedSpeedMode === 'fast'" class="size-3.5 shrink-0 text-amber-500" />
-            <span class="min-w-0 wrap-anywhere">{{ selectedModel ? formatModelLabel(selectedModel) : t('Model') }}</span>
-            <span class="shrink-0 border-l border-current/20 pl-1.5">{{ selectedReasoningEffort ? reasoningLabels[selectedReasoningEffort] : t('Thinking') }}</span>
-            <IconTablerChevronDown class="size-3.5 shrink-0" :class="{ 'rotate-180': isConfigOpen }" />
-          </button>
-          <div v-if="isConfigOpen" class="thread-composer-attach-menu thread-composer-config">
-            <ComposerDropdown
-              :trigger-label="t('Model')"
-              :owner-document="ownerDocument"
-              class="thread-composer-control"
-              :model-value="selectedModel"
-              :options="modelOptions"
-              :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
-              :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
-              open-direction="up"
-              :disabled="isComposerConfigDisabled"
-              enable-search
-              :search-placeholder="t('Search models...')"
-              :create-label="addModel ? t('Add model') : undefined"
-              :duplicate-label="t('Model already exists')"
-              :remove-label="t('Remove model')"
-              :busy="isSavingModel"
-              :error="modelError ? t(modelError) : ''"
-              :create-option="createModel"
-              :empty-label="t('No results')"
-              @remove="removeModel"
-              @update:model-value="onModelSelect"
-            />
-
-            <ComposerSearchDropdown
-              :trigger-label="t('Skills')"
-              :display-label-override="!selectedSkills.length ? t('Select skill') : undefined"
-              :owner-document="ownerDocument"
-              class="thread-composer-control"
-              :options="skillDropdownOptions"
-              :selected-values="selectedSkillPaths"
-              :placeholder="t('Skills')"
-              :search-placeholder="t('Search skills and prompts...')"
-              :create-label="t('Add new prompt')"
-              :allow-remove="true"
-              :remove-label="t('Remove prompt')"
-              open-direction="up"
-              :disabled="isComposerConfigDisabled"
-              @toggle="onSkillDropdownToggle"
-              @create="onCreatePrompt"
-              @remove="onRemovePrompt"
-            />
-
-            <ComposerDropdown
-              :trigger-label="t('Thinking')"
-              :owner-document="ownerDocument"
-              class="thread-composer-control"
-              :model-value="selectedReasoningEffort"
-              :options="reasoningOptions"
-              :placeholder="t('Thinking')"
-              open-direction="up"
-              :disabled="isComposerConfigDisabled"
-              @update:model-value="onReasoningEffortSelect"
-            />
-          </div>
+            enable-search
+            :search-placeholder="t('Search models...')"
+            :create-label="addModel ? t('Add model') : undefined"
+            :duplicate-label="t('Model already exists')"
+            :remove-label="t('Remove model')"
+            :busy="isSavingModel"
+            :error="modelError ? t(modelError) : ''"
+            :create-option="createModel"
+            :empty-label="t('No results')"
+            @remove="removeModel"
+            @update:model-value="onModelSelect"
+          />
+          <ComposerDropdown
+            :trigger-label="t('Thinking')"
+            :owner-document="ownerDocument"
+            class="thread-composer-effort"
+            compact
+            teleport-menu
+            :model-value="selectedReasoningEffort"
+            :options="reasoningOptions"
+            :placeholder="t('Thinking')"
+            open-direction="up"
+            :disabled="isComposerConfigDisabled"
+            @update:model-value="onReasoningEffortSelect"
+          />
         </div>
 
         <div class="thread-composer-actions">
@@ -577,21 +570,15 @@ import {
 } from '../../api/codexGateway'
 import IconTablerArrowUp from '../icons/IconTablerArrowUp.vue'
 import IconTablerBolt from '../icons/IconTablerBolt.vue'
-import IconTablerChevronDown from '../icons/IconTablerChevronDown.vue'
 import IconTablerFilePencil from '../icons/IconTablerFilePencil.vue'
 import IconTablerFolder from '../icons/IconTablerFolder.vue'
 import IconTablerLayoutSidebar from '../icons/IconTablerLayoutSidebar.vue'
 import IconTablerPlayerStopFilled from '../icons/IconTablerPlayerStopFilled.vue'
+import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import ComposerDropdown from './ComposerDropdown.vue'
-import ComposerSearchDropdown from './ComposerSearchDropdown.vue'
 import { readComposerMention } from './composerMention'
 import { readComposerSubmitShortcut, resolveComposerSteerAction } from './composerSubmitShortcut'
 
-type SkillSourceBadge = {
-  badge: string
-  badgeLabel: string
-  badgeTone: 'repo' | 'system' | 'plugin' | 'user' | 'prompt'
-}
 
 type SkillItem = { name: string; displayName?: string; description: string; path: string; scope?: string; enabled?: boolean }
 
@@ -710,12 +697,12 @@ type AttachmentBatchStats = {
 
 const CONTEXT_WINDOW_BASELINE_TOKENS = 12000
 const PASTED_TEXT_FILE_THRESHOLD = 2000
-const PROMPT_OPTION_PREFIX = 'prompt:'
 
 const draft = ref('')
 const selectedImages = ref<SelectedImage[]>([])
 const selectedSkills = ref<SkillItem[]>([])
 const savedPrompts = ref<ComposerPromptInfo[]>([])
+const isSavingPrompt = ref(false)
 const fileAttachments = ref<FileAttachment[]>([])
 const folderUploadGroups = ref<FolderUploadGroup[]>([])
 
@@ -723,8 +710,6 @@ const pendingAttachmentCount = ref(0)
 const attachmentBatchStats = ref<AttachmentBatchStats | null>(null)
 const isDragActive = ref(false)
 const attachMenuRootRef = ref<HTMLElement | null>(null)
-const configRootRef = ref<HTMLElement | null>(null)
-const isConfigOpen = ref(false)
 const photoLibraryInputRef = ref<HTMLInputElement | null>(null)
 const cameraCaptureInputRef = ref<HTMLInputElement | null>(null)
 const folderPickerInputRef = ref<HTMLInputElement | null>(null)
@@ -742,12 +727,15 @@ const mention = ref<ReturnType<typeof readComposerMention>>(null)
 const mentionListRef = ref<HTMLElement | null>(null)
 const fileMentionSuggestions = ref<ComposerFileSuggestion[]>([])
 const highlightedIndex = ref(0)
-const suggestions = computed<Array<ComposerFileSuggestion | SkillItem>>(() => {
+type MentionSuggestion = ComposerFileSuggestion | SkillItem | ComposerPromptInfo
+const suggestions = computed<MentionSuggestion[]>(() => {
   if (!mention.value?.skill) return fileMentionSuggestions.value
   const query = mention.value.query.toLowerCase()
-  return (props.skills ?? []).filter(skill => skill.enabled !== false && (
+  const skills = (props.skills ?? []).filter(skill => skill.enabled !== false && (
     skill.name.toLowerCase().includes(query) || skill.displayName?.toLowerCase().includes(query)
   ))
+  const prompts = savedPrompts.value.filter(prompt => prompt.name.toLowerCase().includes(query))
+  return [...skills, ...prompts]
 })
 const isComposerExpanded = ref(false)
 const hasWrappedDraft = ref(false)
@@ -800,32 +788,6 @@ const isPlanModeWaitingForModel = computed(() =>
   props.selectedCollaborationMode === 'plan' && props.selectedModel.trim().length === 0,
 )
 
-const selectedSkillPaths = computed(() => selectedSkills.value.map((s) => s.path))
-const skillDropdownOptions = computed(() =>
-  [
-    ...(props.skills ?? []).map((s) => {
-      const source = skillSourceBadge(s)
-      return {
-        value: s.path,
-        label: s.name,
-        description: s.description,
-        badge: source.badge,
-        badgeLabel: source.badgeLabel,
-        badgeTone: source.badgeTone,
-        removable: false,
-      }
-    }),
-    ...savedPrompts.value.map((prompt) => ({
-      value: promptOptionValue(prompt.path),
-      label: prompt.name,
-      description: prompt.description,
-      badge: 'T',
-      badgeLabel: 'Prompt',
-      badgeTone: 'prompt' as const,
-      removable: true,
-    })),
-  ],
-)
 
 const canSubmit = computed(() => {
   if (props.disabled) return false
@@ -1380,7 +1342,6 @@ function toggleComposerExpanded(): void {
 }
 
 function onModelSelect(value: string): void {
-  isConfigOpen.value = false
   emit('update:selected-model', value)
 }
 
@@ -1389,7 +1350,6 @@ function toggleCollaborationMode(): void {
 }
 
 function onReasoningEffortSelect(value: string): void {
-  isConfigOpen.value = false
   emit('update:selected-reasoning-effort', value as ReasoningEffort)
 }
 
@@ -1908,18 +1868,26 @@ function queueFileMentionSearch(): void {
   }, 120)
 }
 
-function applyMention(item: ComposerFileSuggestion | SkillItem): void {
+function applyMention(item: MentionSuggestion): void {
   const current = mention.value
   if (!current || isInteractionDisabled.value) return
-  const { start, end, skill } = current
+  const { start, end } = current
   const input = inputRef.value
-  draft.value = draft.value.slice(0, start) + draft.value.slice(end)
-  if (skill) onSkillDropdownToggle(item.path, true)
-  else addFileAttachment(item.path)
+  let text = ''
+  if ('content' in item) {
+    text = item.content.trim()
+  } else if ('name' in item) {
+    if (!selectedSkills.value.some(skill => skill.path === item.path)) {
+      selectedSkills.value = [...selectedSkills.value, item]
+    }
+  } else {
+    addFileAttachment(item.path)
+  }
+  draft.value = draft.value.slice(0, start) + text + draft.value.slice(end)
   closeMention()
   void nextTick(() => {
     input?.focus()
-    input?.setSelectionRange(start, start)
+    input?.setSelectionRange(start + text.length, start + text.length)
   })
 }
 
@@ -1946,39 +1914,37 @@ async function reloadPrompts(): Promise<void> {
   savedPrompts.value = await getComposerPrompts()
 }
 
-function promptOptionValue(path: string): string {
-  return `${PROMPT_OPTION_PREFIX}${path}`
-}
-
-function promptPathFromOptionValue(value: string): string | null {
-  return value.startsWith(PROMPT_OPTION_PREFIX) ? value.slice(PROMPT_OPTION_PREFIX.length) : null
-}
-
 async function onCreatePrompt(): Promise<void> {
-  const name = window.prompt(t('Prompt name'))?.trim() ?? ''
+  const current = mention.value
+  if (!current?.skill || isSavingPrompt.value || isInteractionDisabled.value) return
+  const ownerWindow = props.ownerDocument?.defaultView ?? window
+  const name = ownerWindow.prompt(t('Prompt name'))?.trim()
   if (!name) return
-  const content = window.prompt(t('Prompt content')) ?? ''
-  if (!content.trim()) return
-  const created = await createComposerPrompt(name, content)
-  if (!created) return
-  await reloadPrompts()
-  appendTextToDraft(created.content)
+  const content = ownerWindow.prompt(t('Prompt content'))
+  if (!content?.trim()) return
+  isSavingPrompt.value = true
+  try {
+    const created = await createComposerPrompt(name, content)
+    if (!created) return
+    if (mention.value === current) applyMention(created)
+    await reloadPrompts()
+  } finally {
+    isSavingPrompt.value = false
+  }
 }
 
-async function onRemovePrompt(path: string): Promise<void> {
-  const promptPath = promptPathFromOptionValue(path) ?? path
-  const target = savedPrompts.value.find((prompt) => prompt.path === promptPath)
-  const confirmed = window.confirm(target ? `${t('Remove prompt')} "${target.name}"?` : t('Remove prompt'))
-  if (!confirmed) return
-  const removed = await removeComposerPrompt(promptPath)
-  if (!removed) return
-  await reloadPrompts()
-}
-
-function onPromptDropdownToggle(path: string): void {
-  const prompt = savedPrompts.value.find((entry) => entry.path === path)
-  if (!prompt) return
-  appendTextToDraft(prompt.content)
+async function onRemovePrompt(prompt: ComposerPromptInfo): Promise<void> {
+  if (isSavingPrompt.value || isInteractionDisabled.value) return
+  const ownerWindow = props.ownerDocument?.defaultView ?? window
+  if (!ownerWindow.confirm(`${t('Remove prompt')} "${prompt.name}"?`)) return
+  isSavingPrompt.value = true
+  try {
+    if (!await removeComposerPrompt(prompt.path)) return
+    savedPrompts.value = savedPrompts.value.filter(entry => entry.path !== prompt.path)
+    highlightedIndex.value = Math.min(highlightedIndex.value, Math.max(0, suggestions.value.length - 1))
+  } finally {
+    isSavingPrompt.value = false
+  }
 }
 
 function getFileExtension(path: string): string {
@@ -2011,47 +1977,12 @@ function isMarkdownFile(path: string): boolean {
   return ext === 'md' || ext === 'mdx'
 }
 
-function skillSourceBadge(skill: SkillItem): SkillSourceBadge {
-  const path = skill.path.toLowerCase()
-  if (path.includes('/plugins/cache/')) {
-    return { badge: 'P', badgeLabel: 'Plugin', badgeTone: 'plugin' }
-  }
-  if (skill.scope === 'repo') {
-    return { badge: 'R', badgeLabel: 'Repo', badgeTone: 'repo' }
-  }
-  if (skill.scope === 'system') {
-    return { badge: 'S', badgeLabel: 'System', badgeTone: 'system' }
-  }
-  return { badge: 'U', badgeLabel: 'User', badgeTone: 'user' }
-}
-
-function onSkillDropdownToggle(path: string, checked: boolean): void {
-  isConfigOpen.value = false
-  const promptPath = promptPathFromOptionValue(path)
-  if (promptPath) {
-    onPromptDropdownToggle(promptPath)
-    return
-  }
-
-  if (checked) {
-    const skill = (props.skills ?? []).find((s) => s.path === path)
-    if (skill && !selectedSkills.value.some((s) => s.path === path)) {
-      selectedSkills.value = [...selectedSkills.value, skill]
-    }
-  } else {
-    selectedSkills.value = selectedSkills.value.filter((s) => s.path !== path)
-  }
-}
 
 function onDocumentClick(event: MouseEvent): void {
   const target = event.target as Element | null
   if (!target) return
   if (mention.value && target !== inputRef.value && !mentionListRef.value?.contains(target)) closeMention()
   if (isAttachMenuOpen.value && !attachMenuRootRef.value?.contains(target)) isAttachMenuOpen.value = false
-  // The skill search menu is teleported to the owner document.
-  if (isConfigOpen.value && !configRootRef.value?.contains(target) && !target.closest('.search-dropdown-menu-wrap')) {
-    isConfigOpen.value = false
-  }
 }
 
 onMounted(() => {
@@ -2102,7 +2033,6 @@ watch(
       onInputChange()
     }
     lastActiveThreadId = nextThreadId.trim()
-    isConfigOpen.value = false
     isGoalPanelOpen.value = false
     isGoalEditing.value = false
     goalDraft.value = ''
@@ -2359,7 +2289,15 @@ watch(
 }
 
 .thread-composer-file-mention-row {
-  @apply flex w-full items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100;
+  @apply flex w-full min-w-0 items-center gap-2 rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-xs text-zinc-700 transition hover:bg-zinc-100;
+}
+
+.thread-composer-file-mentions:has(.thread-composer-add-prompt) {
+  @apply scroll-pb-9;
+}
+
+.thread-composer-file-mention-row.thread-composer-add-prompt {
+  @apply sticky bottom-0 min-h-9 bg-inherit hover:bg-zinc-100;
 }
 
 .thread-composer-file-mention-row.is-active {
@@ -2441,27 +2379,20 @@ watch(
 }
 
 .thread-composer-settings {
-  @apply flex min-w-0;
+  @apply flex min-w-0 items-center rounded-2xl bg-zinc-100 text-zinc-700;
 }
 
-.thread-composer-config-trigger {
-  @apply inline-flex min-h-8 min-w-0 items-center gap-1.5 rounded-2xl bg-zinc-100 px-2.5 py-1 text-[13px] leading-4 text-zinc-700 hover:bg-zinc-200;
+.thread-composer-settings :deep(.composer-dropdown-trigger) {
+  @apply min-h-8 rounded-2xl px-2 py-1 text-[13px] leading-4 text-inherit hover:bg-zinc-200 focus-visible:ring-2 focus-visible:ring-blue-500;
 }
 
-.thread-composer-config.thread-composer-attach-menu {
-  @apply flex max-w-full flex-col;
-  bottom: calc(100% + 0.5rem);
+.thread-composer-effort {
+  @apply shrink-0 items-center;
 }
 
-.thread-composer-config :deep(.composer-dropdown-trigger),
-.thread-composer-config :deep(.search-dropdown-trigger) {
-  @apply min-h-11 w-full rounded-lg px-3;
-}
-
-.thread-composer-config :deep(.composer-dropdown-value),
-.thread-composer-config :deep(.search-dropdown-value) {
-  @apply whitespace-normal text-right;
-  overflow-wrap: anywhere;
+.thread-composer-effort::before {
+  content: '';
+  @apply h-4 border-l border-current/20;
 }
 
 .thread-composer-attach {
@@ -2624,9 +2555,6 @@ watch(
   @apply opacity-50;
 }
 
-.thread-composer-control {
-  @apply shrink-1 min-w-0;
-}
 
 .thread-composer-actions {
   @apply ml-auto flex shrink-0 items-center gap-2;
