@@ -12,7 +12,7 @@
         <div class="side-conversation-handle" aria-hidden="true" />
         <header class="side-conversation-header" @pointerdown="onSideConversationHeaderPointerDown">
           <h2 :id="titleId" class="side-conversation-title">{{ t('Side conversation') }}</h2>
-          <button class="side-conversation-icon-button side-conversation-clear" type="button" :disabled="isOpening" :aria-label="t('Clear side conversation')" :title="t('Clear side conversation')" @click="confirmClear">
+          <button class="side-conversation-icon-button side-conversation-clear" type="button" :disabled="isOpening" :aria-label="t('Clear side conversation')" :title="t('Clear side conversation')" @click="emit('clear')">
             <IconTablerTrash />
           </button>
           <button
@@ -283,11 +283,6 @@ function closePopup(): void {
   const opened = popupWindow
   returnFromPopup()
   opened?.close()
-}
-
-function confirmClear(): void {
-  const message = props.isTurnInProgress ? t('Stop the task and clear this side conversation?') : t('Clear this side conversation and its draft, queue and context?')
-  if ((popupWindow ?? window).confirm(message)) emit('clear')
 }
 
 function minimize(): void {

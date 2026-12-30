@@ -98,7 +98,9 @@ describe('ThreadSideConversation wiring', () => {
     expect(source).toContain('v-show="visible"')
     expect(source).toContain(':disabled="isOpening || contextExpired"')
     expect(source).toContain('@click.self="minimize"')
-    expect(source).toContain('@click="confirmClear"')
+    const clearButton = source.match(/<button\b[^>]*\bside-conversation-clear\b[^>]*>/u)?.[0]
+    expect(clearButton).toContain(`@click="emit('clear')"`)
+    expect(clearButton).toContain(':disabled="isOpening"')
     expect(source).toContain("interrupt: []")
     expect(source).toContain('@interrupt="emit(\'interrupt\')"')
     expect(source).toContain('@pointerdown="onSideConversationHeaderPointerDown"')

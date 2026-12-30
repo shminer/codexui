@@ -229,8 +229,6 @@ const zhCN: Record<string, string> = {
   'Minimize side conversation': '最小化侧窗聊天',
   'Open in new window': '弹出到新窗口',
   'Clear side conversation': '清空侧窗对话',
-  'Clear this side conversation and its draft, queue and context?': '清空此侧窗的聊天记录、草稿、队列和上下文？主会话不受影响。',
-  'Stop the task and clear this side conversation?': '停止正在运行的任务，并清空此侧窗的记录、草稿、队列和上下文？',
   'History restored. The previous context has expired.': '历史记录已恢复，原侧窗上下文已失效。',
   'Start new context': '开始新上下文',
   'Resize side conversation': '调整侧窗聊天大小',
