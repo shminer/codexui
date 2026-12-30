@@ -226,7 +226,7 @@ describe('agent questions', () => {
     if (side) expect(window.sessionStorage.setItem).not.toHaveBeenCalled()
     const result = { answers: { 1: { answers: ['Blue'] }, 2: { answers: ['Keep it light'] } } }
     await Promise.all([state.submitAsyncQuestion(current.value!, result), state.submitAsyncQuestion(current.value!, result)])
-    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '> Color?\nBlue\n\n> Note?\nKeep it light')
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledExactlyOnceWith(threadId, 'active', '> Color?\nBlue\n\n> Note?\nKeep it light', 'ask')
     expect(gatewayMocks.replyToServerRequest).not.toHaveBeenCalled()
     expect(current.value).toBeUndefined()
     expect(messages.value.some(message => message.id === item.id)).toBe(true)
@@ -290,7 +290,7 @@ describe('agent questions', () => {
     gatewayMocks.answerAsyncQuestions.mockRejectedValueOnce(new Error('Network unavailable'))
     const result = { answers: { 1: { answers: ['Note'] } } }
     await state.submitAsyncQuestion(request, result)
-    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledWith(threadId, 'active', '> Note?\nNote')
+    expect(gatewayMocks.answerAsyncQuestions).toHaveBeenCalledWith(threadId, 'active', '> Note?\nNote', 'ask')
     expect(state.selectedAsyncQuestion.value).toMatchObject({ failed: true, sending: false })
     emit({ method: 'turn/completed', params: { threadId, turn: { id: 'active', status: 'interrupted' } } })
     expect(state.selectedAsyncQuestion.value).toBeUndefined()

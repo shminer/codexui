@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { writeFile } from 'node:fs/promises'
 import { handleAccountRoutes } from './accountRoutes.js'
+import { AsyncQuestions } from './asyncQuestions.js'
 import { buildAppServerArgs } from './appServerRuntimeConfig.js'
 import { callRpcWithRateLimitDecodeRecovery } from './rateLimitDecodeRecovery.js'
 import { authorizeGitDirectory, handleReviewRoutes } from './reviewGit.js'
@@ -6296,6 +6297,7 @@ export class AppServerProcess {
   private readonly notificationListeners = new Set<(value: { method: string; params: unknown }) => void>()
   private readonly threadDeletionListeners = new Set<(threadId: string) => Promise<void>>()
   private readonly pendingServerRequests = new Map<number, PendingServerRequest>()
+  private readonly asyncQuestions = new AsyncQuestions()
   // Codex restarts its nonnegative IDs at zero. Browser IDs outlive the child process.
   private nextBrowserRequestId = -1
   private readonly activeTurnIds = new Map<string, string>()
@@ -6490,8 +6492,22 @@ export class AppServerProcess {
     } else this.captureItemFromNotification(notification)
     if (nThreadId) {
       const turnId = readNonEmptyString(asRecord(asRecord(notification.params)?.turn)?.id)
-      if (notification.method === 'turn/started' && turnId) this.activeTurnIds.set(nThreadId, turnId)
-      if (notification.method === 'turn/completed' && this.activeTurnIds.get(nThreadId) === turnId) this.activeTurnIds.delete(nThreadId)
+      if (notification.method === 'turn/started' && turnId) {
+        if (this.activeTurnIds.get(nThreadId) !== turnId) this.asyncQuestions.clear(nThreadId)
+        this.activeTurnIds.set(nThreadId, turnId)
+      }
+      if (notification.method === 'turn/completed' && this.activeTurnIds.get(nThreadId) === turnId) {
+        this.activeTurnIds.delete(nThreadId)
+        this.asyncQuestions.clear(nThreadId)
+      }
+      if (notification.method === 'item/completed') {
+        const params = asRecord(notification.params)
+        const item = asRecord(params?.item)
+        const active = this.activeTurnIds.get(nThreadId)
+        if (active && active === params?.turnId && item?.type === 'agentMessage' && Array.isArray(item.questions)) {
+          this.asyncQuestions.observe({ threadId: nThreadId, turnId: active, itemId: readNonEmptyString(item.id), questions: item.questions })
+        }
+      }
       this.invalidateLiveStateCache(nThreadId)
       this.threadTurnPageReadCacheByThreadId.delete(nThreadId)
       this.threadCacheBudget.forget(`page:${nThreadId}`)
@@ -6881,6 +6897,7 @@ export class AppServerProcess {
   }
 
   private cancelPendingServerRequests(): void {
+    this.asyncQuestions.clear()
     for (const id of this.pendingServerRequests.keys()) this.resolvePendingServerRequest(id, null)
   }
 
@@ -7023,6 +7040,14 @@ export class AppServerProcess {
     await this.ensureInitialized()
     this.assertLifecycleEpoch(epoch)
     const threadId = readNonEmptyString(asRecord(params)?.threadId)
+    if (method === 'turn/steer' && threadId && asRecord(params)?.questionItemId !== undefined) {
+      const { questionItemId, ...steer } = asRecord(params)!
+      const itemId = readNonEmptyString(questionItemId)
+      const turnId = readNonEmptyString(steer.expectedTurnId)
+      return this.asyncQuestions.answer(threadId, turnId, itemId, () => this.call(method, steer), () => {
+        this.emitNotification({ method: 'async/question/resolved', params: { threadId, turnId, itemId } })
+      })
+    }
     if ((method === 'thread/fork' || method === 'thread/start') && asRecord(params)?.ephemeral === true) {
       if (this.ephemeralThreadIds.size + this.pendingEphemeralStarts >= EPHEMERAL_HISTORY_MAX_THREADS) throw new Error('Temporary conversation limit reached. Close an existing side conversation first.')
       this.pendingEphemeralStarts++
@@ -7063,6 +7088,7 @@ export class AppServerProcess {
       const result = await request
       this.assertLifecycleEpoch(epoch)
       if (this.ephemeralThreadIds.delete(threadId)) {
+        this.asyncQuestions.clear(threadId)
         this.closedEphemeralThreadIds.add(threadId)
         while (this.closedEphemeralThreadIds.size > 128) this.closedEphemeralThreadIds.delete(this.closedEphemeralThreadIds.values().next().value!)
         this.activeTurnIds.delete(threadId)
@@ -7161,6 +7187,10 @@ export class AppServerProcess {
 
   listPendingServerRequests(): PendingServerRequest[] {
     return Array.from(this.pendingServerRequests.values())
+  }
+
+  listBrowserQuestions() {
+    return [...this.pendingServerRequests.values(), ...this.asyncQuestions.pending()]
   }
 
   dispose(): void {
@@ -8858,7 +8888,7 @@ export function createCodexBridgeMiddleware(options: {
       }
 
       if (req.method === 'GET' && url.pathname === '/codex-api/server-requests/pending') {
-        setJson(res, 200, { data: appServer.listPendingServerRequests() })
+        setJson(res, 200, { data: appServer.listBrowserQuestions() })
         return
       }
 

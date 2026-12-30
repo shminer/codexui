@@ -4832,6 +4832,12 @@ export function useDesktopState() {
   }
 
   function handleServerRequestNotification(notification: RpcNotification): boolean {
+    if (notification.method === 'async/question/resolved') {
+      const row = asRecord(notification.params)
+      pendingServerRequestsRevision += 1
+      asyncQuestions.resolve(readString(row?.threadId), readString(row?.turnId), readString(row?.itemId))
+      return true
+    }
     if (notification.method === 'server/request') {
       const request = normalizeServerRequest(notification.params)
       if (!request) return true
@@ -5561,6 +5567,7 @@ export function useDesktopState() {
         const canQueue = active ? active === turnId
           : inProgressById.value[notificationThreadId] || loadMessagePromiseByThreadId.has(notificationThreadId)
         if (turnId && canQueue) {
+          pendingServerRequestsRevision += 1
           asyncQuestions.restore(notificationThreadId, turnId)
           asyncQuestions.enqueue(notificationThreadId, turnId, readString(item.id), item.questions)
         }
@@ -8538,6 +8545,12 @@ export function useDesktopState() {
           if (epoch !== pollingEpoch) return
           if (pendingServerRequestsRevision !== revisionAtStart) continue
 
+          asyncQuestions.reconcile(rows.flatMap(row => {
+            const entry = asRecord(row)
+            const params = asRecord(entry?.params)
+            if (entry?.method !== 'async/question' || !Array.isArray(params?.questions)) return []
+            return [{ threadId: readString(params.threadId), turnId: readString(params.turnId), itemId: readString(params.itemId), questions: params.questions }]
+          }))
           const normalizedRequests = rows
             .map((row) => normalizeServerRequest(row))
             .filter((request): request is UiServerRequest => request !== null)

@@ -7,10 +7,10 @@ describe('async question replies', () => {
   it('steers only the turn that asked the questions', async () => {
     const { requests } = mockRpcFetch()
     const { answerAsyncQuestions } = await import('./codexGateway')
-    await answerAsyncQuestions('thread-1', 'turn-1', 'Blue')
+    await answerAsyncQuestions('thread-1', 'turn-1', 'Blue', 'ask')
     expect(requests).toEqual([{
       method: 'turn/steer',
-      params: { threadId: 'thread-1', expectedTurnId: 'turn-1', input: [{ type: 'text', text: 'Blue' }] },
+      params: { threadId: 'thread-1', expectedTurnId: 'turn-1', questionItemId: 'ask', input: [{ type: 'text', text: 'Blue' }] },
     }])
   })
 })

@@ -14,6 +14,9 @@ type AsyncRequest = {
 // Async questions arrive on an agentMessage, without a server request ID.
 export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
   const pending = reactive(new Map<string, AsyncRequest[]>())
+  let receivedSnapshot = false
+  const hidden = new Set<string>()
+  const key = (thread: string, turn: string, item: string) => JSON.stringify([thread, turn, item])
   const storageKey = (threadId: string) => `codex.session.async-questions.${threadId}`
 
   function save(threadId: string): void {
@@ -37,7 +40,7 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
     if (isTemporary(threadId)) return
     const open = current(threadId)
     if (open && activeTurnId && open.turnId !== activeTurnId) clear(threadId)
-    if (open) return
+    if (open || receivedSnapshot) return
     try {
       const raw = window.sessionStorage.getItem(storageKey(threadId))
       if (!raw) return
@@ -56,6 +59,11 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
 
   function enqueue(threadId: string, turnId: string, itemId: string, rows: unknown[], persist = true): void {
     if (!threadId || !turnId || !itemId || !rows.length) return
+    const id = key(threadId, turnId, itemId)
+    if (hidden.has(id)) return
+    try {
+      if (window.sessionStorage.getItem('codex.dismissed.' + id)) return
+    } catch { /* tab storage disabled */ }
     const queue = pending.get(threadId) ?? []
     if (queue.some(request => request.itemId === itemId)) return
     const questions: AsyncRequest['questions'] = []
@@ -76,9 +84,31 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
   function dismiss(request: AsyncRequest): void {
     const queue = pending.get(request.threadId)
     if (queue?.[0] !== request) return
-    if (queue.length === 1) pending.delete(request.threadId)
-    else queue.shift()
-    save(request.threadId)
+    const id = key(request.threadId, request.turnId, request.itemId)
+    hidden.add(id)
+    try { window.sessionStorage.setItem('codex.dismissed.' + id, '1') } catch { /* tab storage disabled */ }
+    resolve(request.threadId, request.turnId, request.itemId)
+  }
+
+  function resolve(threadId: string, turnId: string, itemId: string): void {
+    const queue = pending.get(threadId)
+    const index = queue?.findIndex(q => q.turnId === turnId && q.itemId === itemId) ?? -1
+    if (queue && index >= 0) {
+      queue.splice(index, 1)
+      if (!queue.length) pending.delete(threadId)
+      save(threadId)
+    }
+  }
+
+  function reconcile(rows: Array<Pick<AsyncRequest, 'threadId' | 'turnId' | 'itemId' | 'questions'>>): void {
+    receivedSnapshot = true
+    const ids = new Set(rows.map(row => key(row.threadId, row.turnId, row.itemId)))
+    for (const [threadId, queue] of pending) {
+      for (const q of [...queue]) {
+        if (!ids.has(key(threadId, q.turnId, q.itemId))) resolve(threadId, q.turnId, q.itemId)
+      }
+    }
+    for (const row of rows) enqueue(row.threadId, row.turnId, row.itemId, row.questions)
   }
 
   async function submit(request: AsyncRequest, result: UserInputResult): Promise<void> {
@@ -89,8 +119,8 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
     request.sending = true
     request.failed = false
     try {
-      await answerAsyncQuestions(request.threadId, request.turnId, text)
-      dismiss(request)
+      await answerAsyncQuestions(request.threadId, request.turnId, text, request.itemId)
+      resolve(request.threadId, request.turnId, request.itemId)
     } catch {
       request.failed = true
     } finally {
@@ -98,5 +128,5 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
     }
   }
 
-  return { pending, enqueue, current, submit, dismiss, clear, restore }
+  return { pending, enqueue, current, submit, dismiss, clear, restore, resolve, reconcile }
 }
