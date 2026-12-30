@@ -1,5 +1,9 @@
 ### Feature: Project recency sort, pins, and mobile move mode
 
+#### 时间文字层次
+- 准备分别在 10 分钟、1 小时、24 小时、7 天前后活跃的会话。浅色和深色下对照固定、项目、搜索与归档列表，再将页面切到后台后返回。
+- 时间文字从近到远依次呈琥珀、橙、紫、灰、浅灰，跨时间段会更新。标题、背景、字重和排序不变。测试后取消临时固定。
+
 #### Prerequisites
 - App is running from this repository on `feature/project-recency-sort-upstream`.
 - At least two visible projects exist with threads updated at different times.

@@ -10,7 +10,7 @@
       <div class="thread-library-row" :aria-busy="pending.has(thread.id)">
         <button class="thread-library-link" type="button" :disabled="pending.has(thread.id)" @click="archived ? previewThread = thread : $emit('select', thread)">
           <span>{{ thread.title }}</span>
-          <time :datetime="thread.updatedAtIso">{{ new Date(thread.updatedAtIso).toLocaleDateString(uiLanguage) }}</time>
+          <time class="thread-row-time" :data-age="threadAge(minutesSince(Date.parse(thread.updatedAtIso)))" :datetime="thread.updatedAtIso">{{ new Date(thread.updatedAtIso).toLocaleDateString(uiLanguage) }}</time>
           <small v-if="thread.inProgress">{{ t('Running') }}</small>
         </button>
         <button v-if="archived" class="thread-feature-icon" type="button" :title="t('Restore conversation')" :aria-label="t('Restore conversation')"
@@ -44,6 +44,9 @@ import IconTablerArchive from '../icons/IconTablerArchive.vue'
 import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import ThreadArchivePreview from './ThreadArchivePreview.vue'
 import ArchiveCleanup from './ArchiveCleanup.vue'
+import { threadAge, useThreadAge } from './threadAge'
+
+const minutesSince = useThreadAge()
 
 defineEmits<{ select: [thread: UiThread] }>()
 const { t, uiLanguage } = useUiLanguage()

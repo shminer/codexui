@@ -72,7 +72,7 @@
               </span>
             </button>
             <template #right>
-              <span class="thread-row-time">{{ formatRelativeThread(thread) }}</span>
+              <span class="thread-row-time" :data-age="threadAge(minutesSince(threadTime(thread)))">{{ formatRelativeThread(thread) }}</span>
             </template>
             <template #right-hover>
               <div :ref="(el) => setThreadMenuWrapRef(thread.id, el)" class="thread-menu-wrap">
@@ -239,7 +239,7 @@
             </span>
           </button>
           <template #right>
-            <span class="thread-row-time">{{ formatRelativeThread(thread) }}</span>
+            <span class="thread-row-time" :data-age="threadAge(minutesSince(threadTime(thread)))">{{ formatRelativeThread(thread) }}</span>
           </template>
           <template #right-hover>
             <div :ref="(el) => setThreadMenuWrapRef(thread.id, el)" class="thread-menu-wrap">
@@ -443,7 +443,7 @@
                   </span>
                 </button>
                 <template #right>
-                  <span class="thread-row-time">{{ formatRelativeThread(thread) }}</span>
+                  <span class="thread-row-time" :data-age="threadAge(minutesSince(threadTime(thread)))">{{ formatRelativeThread(thread) }}</span>
                 </template>
                 <template #right-hover>
                   <div :ref="(el) => setThreadMenuWrapRef(thread.id, el)" class="thread-menu-wrap">
@@ -571,7 +571,7 @@
               </span>
             </button>
             <template #right>
-              <span class="thread-row-time">{{ formatRelativeThread(thread) }}</span>
+              <span class="thread-row-time" :data-age="threadAge(minutesSince(threadTime(thread)))">{{ formatRelativeThread(thread) }}</span>
             </template>
             <template #right-hover>
               <div :ref="(el) => setThreadMenuWrapRef(thread.id, el)" class="thread-menu-wrap">
@@ -870,6 +870,7 @@
 </template>
 
 <script setup lang="ts">
+import { threadAge, useThreadAge } from './threadAge'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { ComponentPublicInstance } from 'vue'
 import {
@@ -1562,13 +1563,16 @@ const groupsContainerStyle = computed<Record<string, string>>(() => {
   }
 })
 
-function formatRelative(timestamp: number): string {
-  if (Number.isNaN(timestamp)) return 'n/a'
+const minutesSince = useThreadAge()
 
-  const diffMs = Math.abs(Date.now() - timestamp)
-  if (diffMs < 60000) return 'now'
+function threadTime(thread: UiThread): number {
+  return threadTimestampById.value.get(thread.id) ?? Date.parse(thread.updatedAtIso || thread.createdAtIso)
+}
 
-  const minutes = Math.floor(diffMs / 60000)
+function formatRelativeThread(thread: UiThread): string {
+  const minutes = minutesSince(threadTime(thread))
+  if (Number.isNaN(minutes)) return 'n/a'
+  if (minutes < 1) return 'now'
   if (minutes < 60) return `${minutes}m`
 
   const hours = Math.floor(minutes / 60)
@@ -1576,14 +1580,6 @@ function formatRelative(timestamp: number): string {
 
   const days = Math.floor(hours / 24)
   return `${days}d`
-}
-
-function formatRelativeThread(thread: UiThread): string {
-  const timestamp = threadTimestampById.value.get(thread.id)
-  if (typeof timestamp === 'number') {
-    return formatRelative(timestamp)
-  }
-  return formatRelative(new Date(thread.updatedAtIso || thread.createdAtIso).getTime())
 }
 
 function isPinned(threadId: string): boolean {
@@ -3341,7 +3337,7 @@ onBeforeUnmount(() => {
 }
 
 .thread-row-time {
-  @apply block text-sm font-normal text-zinc-500;
+  @apply block text-sm font-normal;
 }
 
 .thread-menu-wrap {
