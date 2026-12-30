@@ -1,4 +1,4 @@
-import { getCurrentScope, onScopeDispose, ref, shallowRef } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
 import type { CollaborationModeKind, ReasoningEffort, UiMessage } from '../types/codex'
 import { previewEphemeralMessage } from './ephemeralMessageWindow'
 
@@ -14,6 +14,13 @@ export type SideSession<Q> = {
 }
 type StoredTurn = { order: IDBValidKey[]; rows: UiMessage[] }
 const pageSize = 10
+
+export function applyQueueEdit<Q>(record: { session: { queue: Q[] }; claimedAfter?: string }, edit: (items: Q[]) => boolean, afterTurn?: string) {
+  if (afterTurn && record.claimedAfter === afterTurn) return false
+  if (!edit(record.session.queue)) return false
+  if (afterTurn) record.claimedAfter = afterTurn
+  return true
+}
 
 function connect(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -52,7 +59,7 @@ export function groupSideTurns(rows: UiMessage[]) {
   return groups
 }
 
-export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMessage[]) => UiMessage[]) {
+export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMessage[]) => UiMessage[], queue: Ref<Q[]>) {
   let db: IDBDatabase | undefined
   let opening: Promise<IDBDatabase> | undefined
   const rows = shallowRef<UiMessage[]>([])
@@ -60,6 +67,8 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
   const browsing = ref(false)
   const failed = ref(false)
   let previous = new Map<string, UiMessage[]>()
+  let previousSession: SideSession<Q> | undefined
+  let queueRevision = 0
   let first: IDBValidKey[] | undefined
   let last: IDBValidKey[] | undefined
   let epoch = 0
@@ -79,6 +88,8 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
     older.value = browsing.value = failed.value = false
     rows.value = []
     previous.clear()
+    previousSession = undefined
+    queueRevision++
     generation = 0
   }
 
@@ -121,6 +132,7 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
       const record = await read(db.transaction('sessions').objectStore('sessions').get(key))
       if (ticket !== epoch) return
       generation = record?.generation ?? 0
+      previousSession = record?.session
       await page('latest')
       return record?.session
     } catch {
@@ -128,25 +140,40 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
     }
   }
 
-  function save(session: SideSession<Q>, messages: UiMessage[], indexOf: (id: string) => number | undefined) {
+  function save(session: SideSession<Q>, messages: UiMessage[] | undefined, indexOf: (id: string) => number | undefined) {
     if (!db || !scope || failed.value) return
     const key = scope
     const version = generation
-    const turns = groupSideTurns(messages)
+    const turns = messages ? groupSideTurns(messages) : undefined
+    const prior = previousSession
+    const fresh = prior?.started !== session.started || prior.threadId !== session.threadId
+    const patch = fresh ? session : {
+      ...(session.model !== prior.model && { model: session.model }),
+      ...(session.mode !== prior.mode && { mode: session.mode }),
+      ...(session.effort !== prior.effort && { effort: session.effort }),
+      ...(session.draft !== prior.draft && JSON.stringify(session.draft) !== JSON.stringify(prior.draft) && { draft: session.draft }),
+    }
+    previousSession = session
     const changes: Array<[string, StoredTurn]> = []
-    for (const [id, group] of turns) {
+    for (const [id, group] of turns ?? []) {
       const last = previous.get(id)
       if (last?.length === group.length && last.every((row, i) => row === group[i])) continue
       const order = [key, session.started, indexOf(id) ?? group[0].turnIndex ?? Number.MAX_SAFE_INTEGER, id]
       changes.push([id, { order, rows: group.map(row => previewEphemeralMessage(row)) }])
     }
-    const tx = db.transaction(['sessions', 'turns'], 'readwrite')
+    const changed = Object.keys(patch).length > 0
+    if (!changed && !changes.length) return
+    const tx = db.transaction(changes.length ? ['sessions', 'turns'] : ['sessions'], 'readwrite')
     const sessions = tx.objectStore('sessions')
     const current = sessions.get(key)
     current.onsuccess = () => {
       const record = current.result
       if ((record?.generation ?? 0) !== version || record?.session?.started > session.started) return
-      sessions.put(JSON.parse(JSON.stringify({ session, generation: version })), key)
+      if (changed) {
+        const next = fresh ? session : { ...record.session, ...patch }
+        sessions.put(JSON.parse(JSON.stringify({ ...record, session: next, generation: version })), key)
+      }
+      if (!changes.length) return
       const store = tx.objectStore('turns')
       for (const [id, turn] of changes) {
         const turnKey = [key, session.threadId, id]
@@ -158,9 +185,48 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
         }
       }
     }
-    previous = turns
+    if (turns) previous = turns
     tx.onabort = () => {
       if (scope === key) { previous.clear(); failed.value = true }
+    }
+  }
+
+  // Apply the same edit to the latest stored queue. Only a committed removal may start a turn.
+  async function editQueue(edit: (items: Q[]) => boolean, afterTurn?: string, claim = false): Promise<boolean> {
+    const local = [...queue.value]
+    if (!edit(local)) return false
+    if (!db || !scope) {
+      queue.value = local
+      return true
+    }
+    const key = scope
+    const version = generation
+    const started = previousSession?.started
+    const revision = ++queueRevision
+    const before = queue.value
+    queue.value = local
+    try {
+      const tx = db.transaction('sessions', 'readwrite')
+      const sessions = tx.objectStore('sessions')
+      const request = sessions.get(key)
+      let applied = false
+      request.onsuccess = () => {
+        const record = request.result
+        if (!record?.session || record.generation !== version || record.session.started !== started) return
+        if (claim && (scope !== key || generation !== version || started !== previousSession?.started)) return
+        if (!applyQueueEdit(record, edit, afterTurn)) return
+        sessions.put(JSON.parse(JSON.stringify(record)), key)
+        applied = true
+      }
+      await committed(tx)
+      if (applied) channel?.postMessage({ key, generation: version, queueChanged: true })
+      const stored = request.result?.session
+      if (revision === queueRevision && stored && stored.started === started) queue.value = stored.queue
+      return applied
+    } catch {
+      if (claim && revision === queueRevision) queue.value = before
+      if (scope === key) failed.value = true
+      return false
     }
   }
 
@@ -184,11 +250,21 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
 
   function onClear(listener: () => void) {
     if (channel) channel.onmessage = ({ data }) => {
-      if (!scope || data.key !== scope || data.generation <= generation) return
+      if (!scope || data.key !== scope) return
+      if (data.queueChanged && db && data.generation === generation) {
+        const revision = queueRevision
+        const request = db.transaction('sessions').objectStore('sessions').get(scope)
+        request.onsuccess = () => {
+          const session = request.result?.session
+          if (revision === queueRevision && session && session.started === previousSession?.started) queue.value = session.queue
+        }
+        return
+      }
+      if (data.generation <= generation) return
       reset(scope, data.generation)
       listener()
     }
   }
 
-  return { rows, older, browsing, failed, attach, detach, save, page, clear, onClear }
+  return { rows, older, browsing, failed, attach, detach, save, editQueue, page, clear, onClear }
 }

@@ -1768,6 +1768,7 @@ export function useDesktopState() {
   type FileAttachment = { label: string; path: string; fsPath: string }
   type QueuedMessage = {
     id: string
+    manualRetry?: boolean
     text: string
     imageUrls: string[]
     skills: Array<{ name: string; path: string }>
@@ -1945,7 +1946,9 @@ export function useDesktopState() {
   const sideConversationTurnIds = new Set<string>()
   const sideConversationCompletedTurnIds = new Set<string>()
   const sideConversationHistoryTruncated = ref(false)
-  const sideHistory = useSideHistory<QueuedMessage>(mergeSideTurn)
+  const sideHistory = useSideHistory<QueuedMessage>(mergeSideTurn, sideConversationQueuedMessages)
+  let sideCompletedTurn = ''
+  let savedSideRows: UiMessage[] | undefined
   const sideDraft = ref<SideSession<QueuedMessage>['draft']>()
   const sideContextExpired = ref(false)
   let sideSessionStarted = 0
@@ -5626,7 +5629,8 @@ export function useDesktopState() {
       if (!shouldRetryWithFallback) {
         clearPendingTurnRequest(completedTurn.threadId)
         if (isSideConversationTurn) {
-          if (completedTurn.status === 'completed') startNextSideConversationQueuedMessage()
+          sideCompletedTurn = completedTurn.status === 'completed' ? completedTurn.turnId : ''
+          if (sideCompletedTurn) startNextSideConversationQueuedMessage()
         } else {
           scheduleQueueStateRefresh(completedTurn.threadId)
         }
@@ -6713,6 +6717,7 @@ export function useDesktopState() {
         if (!current() || (latest && !lifecycleCurrent())) return
         flushPendingContentDeltas(threadId)
         sideConversationHistoryTruncated.value = page.historyTruncated === true
+        if (latest && isSideConversationOpening.value) sideCompletedTurn = page.completedTurnId ?? ''
         if (latest && isSideConversationOpening.value && page.activeTurnId && page.inProgress) {
           activeTurnIdByThreadId.value = { ...activeTurnIdByThreadId.value, [threadId]: page.activeTurnId }
           setThreadInProgress(threadId, true)
@@ -7412,15 +7417,18 @@ export function useDesktopState() {
     const threadId = sideConversationThreadId.value
     if (!isSideConversationOpen.value || isSideConversationOpening.value || sideContextExpired.value) return
     if (threadId) flushPendingContentDeltas(threadId)
+    const changed = savedSideRows !== sideCurrent.value
+    savedSideRows = sideCurrent.value
     sideHistory.save({
       threadId, started: sideSessionStarted, firstTurnIndex: sideConversationFirstTurnIndex,
       queue: sideConversationQueuedMessages.value, model: sideConversationModelId.value,
       effort: sideConversationReasoningEffort.value, mode: sideConversationCollaborationMode.value,
       draft: sideDraft.value,
-    }, liveOrder.merge(threadId, persistedMessagesByThreadId.value[threadId] ?? [], getAllLiveMessagesForThread(threadId)), id => turnIndexByTurnIdByThreadId.value[threadId]?.[id])
+    }, changed ? liveOrder.merge(threadId, persistedMessagesByThreadId.value[threadId] ?? [], getAllLiveMessagesForThread(threadId)) : undefined,
+    id => turnIndexByTurnIdByThreadId.value[threadId]?.[id])
   }
 
-  watch([sideCurrent, sideDraft, sideConversationQueuedMessages, sideConversationModelId, sideConversationReasoningEffort, sideConversationCollaborationMode], () => {
+  watch([sideCurrent, sideDraft, sideConversationModelId, sideConversationReasoningEffort, sideConversationCollaborationMode], () => {
     if (!isSideConversationOpen.value || isSideConversationOpening.value) return
     if (isSideConversationInProgress.value || sideDraft.value?.text) sideSaveTimer ??= setTimeout(saveSideConversation, 300)
     else saveSideConversation()
@@ -7444,6 +7452,8 @@ export function useDesktopState() {
   }
 
   function resetSideConversationState(discard = true): void {
+    sideCompletedTurn = ''
+    savedSideRows = undefined
     sideDraft.value = undefined
     sideContextExpired.value = false
     const threadId = sideConversationThreadId.value
@@ -7497,6 +7507,7 @@ export function useDesktopState() {
     if (isSideConversationOpening.value) return
 
     const openEpoch = ++sideConversationEpoch
+    sideCompletedTurn = ''
     let initialModelId = readModelIdForThread(normalizedParentThreadId) || modelId || ''
     let initialEffort: ReasoningEffort | '' = effort || readReasoningEffortForThread(normalizedParentThreadId) || ''
     let initialRuntimeProviderId = readRuntimeProviderIdForThread(normalizedParentThreadId)
@@ -7580,15 +7591,20 @@ export function useDesktopState() {
       }
     } catch (unknownError) {
       if (openEpoch === sideConversationEpoch) {
-        error.value = unknownError instanceof Error
+        const message = unknownError instanceof Error
           ? unknownError.message
           : 'Failed to start side conversation'
-        resetSideConversationState()
+        if (fresh) sideConversationError.value = message
+        else {
+          error.value = message
+          resetSideConversationState()
+        }
       }
     } finally {
       if (openEpoch === sideConversationEpoch) {
         isSideConversationOpening.value = false
         saveSideConversation()
+        if (sideCompletedTurn) startNextSideConversationQueuedMessage()
       }
     }
   }
@@ -7603,42 +7619,49 @@ export function useDesktopState() {
     collaborationModeOverride?: CollaborationModeKind,
     queuedMessageToRestore?: QueuedMessage,
   ): Promise<void> {
-    if (isSideConversationOpen.value && !sideConversationThreadId.value && !isSideConversationOpening.value) {
+    const nextText = text.trim()
+    if (!isSideConversationOpen.value || isSideConversationOpening.value || sideContextExpired.value) return
+    if (!nextText && !imageUrls.length && !fileAttachments.length) return
+    if (!sideConversationThreadId.value) {
+      const parent = sideConversationParentThreadId.value
       await restartSideContext()
+      if (parent !== sideConversationParentThreadId.value || isSideConversationOpening.value) return
     }
     const threadId = sideConversationThreadId.value
     const sendEpoch = sideConversationEpoch
-    if (sideContextExpired.value || isSideConversationOpening.value) return
-    if (sideHistory.browsing.value) await sideHistory.page('latest')
-    const nextText = text.trim()
-    if (!threadId || (!nextText && imageUrls.length === 0 && fileAttachments.length === 0)) return
     const collaborationMode = collaborationModeOverride ?? sideConversationCollaborationMode.value
-    const retainUnsentMessage = (waitingForSpeed = false) => {
+    const retainUnsentMessage = (reason: 'queued' | 'speed' | 'failed' = 'failed') => {
       if (sendEpoch !== sideConversationEpoch || threadId !== sideConversationThreadId.value) return
-      if (waitingForSpeed) sideConversationQueueWaitingForSpeed = true
+      if (reason === 'speed') sideConversationQueueWaitingForSpeed = true
       const message = queuedMessageToRestore ?? {
         id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         text: nextText, imageUrls, skills, fileAttachments, collaborationMode,
       }
-      const queue = [...sideConversationQueuedMessages.value]
-      if (queue.some((item) => item.id === message.id)) return
-      queue.splice(queueInsertIndex === undefined ? queue.length : Math.max(0, Math.min(queueInsertIndex, queue.length)), 0, message)
-      sideConversationQueuedMessages.value = queue
+      void sideHistory.editQueue(queue => {
+        if (queue.some(item => item.id === message.id)) return false
+        queue.splice(Math.max(0, queueInsertIndex ?? queue.length), 0, reason === 'failed' ? { ...message, manualRetry: true } : message)
+        return true
+      })
     }
+    if (!threadId) {
+      retainUnsentMessage()
+      return
+    }
+    if (sideHistory.browsing.value) await sideHistory.page('latest')
     if (isUpdatingSpeedMode.value) {
-      retainUnsentMessage(true)
+      retainUnsentMessage('speed')
       return
     }
 
     if (await maybeReplyToPendingUserInputRequest(threadId, nextText, imageUrls, skills, fileAttachments)) return
     if (sendEpoch !== sideConversationEpoch || sideConversationThreadId.value !== threadId) return
     if (isUpdatingSpeedMode.value) {
-      retainUnsentMessage(true)
+      retainUnsentMessage('speed')
       return
     }
     const isInProgress = inProgressById.value[threadId] === true
     if (isInProgress && mode === 'queue') {
-      retainUnsentMessage()
+      retainUnsentMessage('queued')
       return
     }
 
@@ -7654,7 +7677,7 @@ export function useDesktopState() {
       }
       if (sendEpoch !== sideConversationEpoch || threadId !== sideConversationThreadId.value) return
       if (isUpdatingSpeedMode.value) {
-        retainUnsentMessage(true)
+        retainUnsentMessage('speed')
         return
       }
       if (historyWindowThreadIds.has(threadId) || hasMoreNewerMessagesByThreadId.value[threadId]) {
@@ -7746,38 +7769,47 @@ export function useDesktopState() {
     }
   }
 
-  function removeSideConversationQueuedMessage(messageId: string): void {
-    sideConversationQueuedMessages.value = sideConversationQueuedMessages.value.filter((item) => item.id !== messageId)
+  function removeSideConversationQueuedMessage(messageId: string, claim?: { afterTurn?: string }) {
+    return sideHistory.editQueue(queue => {
+      const index = queue.findIndex(item => item.id === messageId)
+      if (index < 0 || (claim?.afterTurn && index !== 0)) return false
+      queue.splice(index, 1)
+      return true
+    }, claim?.afterTurn, Boolean(claim))
   }
 
   function reorderSideConversationQueuedMessage(draggedId: string, targetId: string): void {
-    const queue = [...sideConversationQueuedMessages.value]
-    const from = queue.findIndex((item) => item.id === draggedId)
-    const to = queue.findIndex((item) => item.id === targetId)
-    if (from < 0 || to < 0 || from === to) return
-    queue.splice(to, 0, queue.splice(from, 1)[0])
-    sideConversationQueuedMessages.value = queue
+    void sideHistory.editQueue(queue => {
+      const from = queue.findIndex(item => item.id === draggedId)
+      const to = queue.findIndex(item => item.id === targetId)
+      if (from < 0 || to < 0 || from === to) return false
+      queue.splice(to, 0, queue.splice(from, 1)[0])
+      return true
+    })
   }
 
-  function steerSideConversationQueuedMessage(messageId: string): void {
-    if (isUpdatingSpeedMode.value) return
+  async function steerSideConversationQueuedMessage(messageId: string, afterTurn?: string): Promise<void> {
+    if (isUpdatingSpeedMode.value || isSideConversationOpening.value || sideContextExpired.value) return
+    const epoch = sideConversationEpoch
     const index = sideConversationQueuedMessages.value.findIndex((item) => item.id === messageId)
     const message = sideConversationQueuedMessages.value[index]
     if (!message) return
-    removeSideConversationQueuedMessage(messageId)
+    const claimed = await removeSideConversationQueuedMessage(messageId, { afterTurn })
+    if (!claimed || epoch !== sideConversationEpoch) return
     sideConversationCollaborationMode.value = message.collaborationMode
-    void sendSideConversationMessage(message.text, message.imageUrls, message.skills, 'steer', message.fileAttachments, index, message.collaborationMode, message)
+    await sendSideConversationMessage(message.text, message.imageUrls, message.skills, 'steer', message.fileAttachments, index, message.collaborationMode, message)
   }
 
   function startNextSideConversationQueuedMessage(): void {
     if (isSideConversationOpening.value || sideContextExpired.value) return
     sideConversationQueueWaitingForSpeed = isUpdatingSpeedMode.value && sideConversationQueuedMessages.value.length > 0
     if (isUpdatingSpeedMode.value || !sideConversationThreadId.value || isSideConversationInProgress.value) return
-    const [next, ...remaining] = sideConversationQueuedMessages.value
-    if (!next) return
-    sideConversationQueuedMessages.value = remaining
-    sideConversationCollaborationMode.value = next.collaborationMode
-    void sendSideConversationMessage(next.text, next.imageUrls, next.skills, 'steer', next.fileAttachments, 0, next.collaborationMode, next)
+    const next = sideConversationQueuedMessages.value[0]
+    if (next && !next.manualRetry) {
+      const afterTurn = sideCompletedTurn
+      sideCompletedTurn = ''
+      void steerSideConversationQueuedMessage(next.id, afterTurn || undefined)
+    }
   }
 
   async function interruptSideConversationTurn(): Promise<void> {

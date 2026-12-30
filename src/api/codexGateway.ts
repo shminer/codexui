@@ -824,6 +824,7 @@ export type ThreadGroupsPage = {
 }
 
 export type ThreadTurnPage = {
+  completedTurnId?: string
   messages: UiMessage[]
   inProgress: boolean
   activeTurnId: string
@@ -956,8 +957,10 @@ async function getThreadMessagePage(
     throw new Error('Older thread page response did not include a thread result')
   }
   const startTurnIndex = Math.max(0, Math.floor(typeof payload.startTurnIndex === 'number' ? payload.startTurnIndex : 0))
+  const latest = source === 'ephemeral' && !payload.hasMoreNewer ? payload.result.thread.turns?.at(-1) : undefined
 
   return {
+    ...(latest?.status === 'completed' && { completedTurnId: latest.id }),
     messages: source === 'ephemeral' ? normalizeThreadMessagesV2(payload.result, startTurnIndex).map((message) => previewEphemeralMessage(message)) : normalizeThreadMessagesV2(payload.result, startTurnIndex),
     inProgress: readThreadInProgressFromResponse(payload.result),
     activeTurnId: typeof payload.activeTurnId === 'string' ? payload.activeTurnId : readActiveTurnIdFromResponse(payload.result),

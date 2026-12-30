@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest'
-import { groupSideTurns } from './sideHistory'
+import { applyQueueEdit, groupSideTurns } from './sideHistory'
+
+it('lets only one tab dequeue after the same completed turn', () => {
+  const record = { session: { queue: ['first', 'second'] } }
+  const take = (items: string[]) => Boolean(items.shift())
+  expect(applyQueueEdit(record, take, 'one')).toBe(true)
+  expect(applyQueueEdit(record, take, 'one')).toBe(false)
+  expect(record.session.queue).toEqual(['second'])
+  expect(applyQueueEdit(record, take, 'two')).toBe(true)
+})
 
 it('keeps per-turn positions without saving derived summaries or unconfirmed rows', () => {
   const groups = groupSideTurns([

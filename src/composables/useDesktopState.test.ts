@@ -2557,6 +2557,23 @@ describe('live error overlay', () => {
 })
 
 describe('side conversation lifecycle', () => {
+  it('keeps a first message available for retry if the cleared side context cannot start', async () => {
+    const { state } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    await state.clearSideConversation()
+    gatewayMocks.startSideConversation.mockRejectedValueOnce(new Error('offline'))
+    const skills = [{ name: 'review', path: '/skills/review' }]
+    await state.sendSideConversationMessage('retry', ['image'], skills)
+    expect(state.isSideConversationVisible.value).toBe(true)
+    expect(state.sideConversationError.value).toBe('offline')
+    expect(state.sideConversationQueuedMessages.value).toMatchObject([{ text: 'retry', imageUrls: ['image'], skills }])
+    expect(gatewayMocks.startThreadTurn).not.toHaveBeenCalled()
+    gatewayMocks.startThreadTurn.mockResolvedValueOnce('retried')
+    await state.steerSideConversationQueuedMessage(state.sideConversationQueuedMessages.value[0]!.id)
+    expect(gatewayMocks.startThreadTurn).toHaveBeenCalledTimes(1)
+    expect(state.sideConversationQueuedMessages.value).toEqual([])
+  })
+
   it('keeps the side queue in memory across main queue refreshes and drains each turn once', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     gatewayMocks.resumeThread.mockResolvedValue({ model: 'gpt-5.5', modelProvider: 'codex', messages: [], inProgress: false, activeTurnId: '', hasMoreOlder: false, turnIndexByTurnId: {} })
@@ -4854,7 +4871,7 @@ describe('side memory event races', () => {
     await flushMicrotasks()
     expect(gatewayMocks.startThreadTurn).toHaveBeenCalledTimes(1)
     expect(state.sideConversationError.value).toBe('history offline')
-    expect(state.sideConversationQueuedMessages.value).toEqual(originalQueue)
+    expect(state.sideConversationQueuedMessages.value).toEqual([{ ...originalQueue[0], manualRetry: true }, originalQueue[1]])
     gatewayMocks.getLatestThreadMessages.mockResolvedValueOnce(sidePage([sideRow('C', 2)]))
     gatewayMocks.startThreadTurn.mockResolvedValueOnce('retry-turn')
     state.steerSideConversationQueuedMessage(originalQueue[0]!.id)
@@ -4862,7 +4879,7 @@ describe('side memory event races', () => {
     await flushMicrotasks()
     expect(gatewayMocks.startThreadTurn).toHaveBeenCalledTimes(2)
     expect(gatewayMocks.startThreadTurn.mock.calls[1]?.slice(0, 3)).toEqual(['side-thread-default', 'keep queued payload', images])
-    expect(gatewayMocks.startThreadTurn.mock.calls[1]?.slice(5)).toEqual([skills, files, 'default'])
+    expect(gatewayMocks.startThreadTurn.mock.calls[1]?.slice(5, 8)).toEqual([skills, files, 'default'])
     expect(state.sideConversationQueuedMessages.value).toEqual([originalQueue[1]])
   })
 
@@ -4876,7 +4893,7 @@ describe('side memory event races', () => {
     gatewayMocks.startThreadTurn.mockRejectedValueOnce(new Error('steer rejected'))
     state.steerSideConversationQueuedMessage(originalQueue[1]!.id)
     await flushMicrotasks()
-    expect(state.sideConversationQueuedMessages.value).toEqual(originalQueue)
+    expect(state.sideConversationQueuedMessages.value).toEqual([originalQueue[0], { ...originalQueue[1], manualRetry: true }, originalQueue[2]])
     expect(state.isSideConversationInProgress.value).toBe(true)
   })
 
