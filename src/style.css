@@ -440,7 +440,22 @@
   @apply bg-zinc-700 text-zinc-500;
 }
 
-:root.dark .thread-composer-config-trigger,
+:root.dark .thread-composer-config-trigger {
+  @apply bg-zinc-700 text-zinc-200 hover:bg-zinc-600;
+}
+
+:root.dark .thread-composer-shell--compact .thread-composer-input-wrap {
+  @apply bg-zinc-900;
+}
+
+:root.dark .thread-composer-shell--compact .thread-composer-attach-trigger {
+  @apply border-zinc-600 text-zinc-300;
+}
+
+:root.dark .thread-composer-shell--compact :is(.thread-composer-config-trigger, .thread-composer-side) {
+  @apply bg-transparent text-zinc-200;
+}
+
 :root.dark .thread-composer-side {
   @apply bg-zinc-700 text-zinc-400 hover:bg-zinc-600 hover:text-zinc-200;
 }

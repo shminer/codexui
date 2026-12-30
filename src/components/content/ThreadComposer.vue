@@ -15,6 +15,7 @@
     <div
       class="thread-composer-shell"
       :class="{
+        'thread-composer-shell--compact': isMobile && !isComposerExpanded,
         'thread-composer-shell--no-top-radius': hasQueueAbove && !isComposerExpanded,
         'thread-composer-shell--drag-active': isDragActive,
       }"
@@ -140,6 +141,7 @@
         <textarea
           ref="inputRef"
           v-model="draft"
+          :rows="isMobile ? 1 : 2"
           class="thread-composer-input"
           :placeholder="placeholderText"
           :disabled="isInteractionDisabled"
@@ -400,9 +402,8 @@
           </div>
         </div>
 
-        <div ref="configRootRef" class="contents" @keydown.esc="isConfigOpen = false">
+        <div ref="configRootRef" class="thread-composer-settings" @keydown.esc="isConfigOpen = false">
           <button
-            v-if="isMobile"
             type="button"
             class="thread-composer-config-trigger"
             :disabled="isComposerConfigDisabled"
@@ -414,9 +415,9 @@
             <span class="shrink-0 border-l border-current/20 pl-1.5">{{ selectedReasoningEffort ? reasoningLabels[selectedReasoningEffort] : t('Thinking') }}</span>
             <IconTablerChevronDown class="size-3.5 shrink-0" :class="{ 'rotate-180': isConfigOpen }" />
           </button>
-          <div v-if="!isMobile || isConfigOpen" :class="isMobile ? 'thread-composer-attach-menu thread-composer-config' : 'contents'">
+          <div v-if="isConfigOpen" class="thread-composer-attach-menu thread-composer-config">
             <ComposerDropdown
-              :trigger-label="isMobile ? t('Model') : undefined"
+              :trigger-label="t('Model')"
               :owner-document="ownerDocument"
               class="thread-composer-control"
               :model-value="selectedModel"
@@ -439,8 +440,8 @@
             />
 
             <ComposerSearchDropdown
-              :trigger-label="isMobile ? t('Skills') : undefined"
-              :display-label-override="isMobile && !selectedSkills.length ? t('Select skill') : undefined"
+              :trigger-label="t('Skills')"
+              :display-label-override="!selectedSkills.length ? t('Select skill') : undefined"
               :owner-document="ownerDocument"
               class="thread-composer-control"
               :options="skillDropdownOptions"
@@ -458,7 +459,7 @@
             />
 
             <ComposerDropdown
-              :trigger-label="isMobile ? t('Thinking') : undefined"
+              :trigger-label="t('Thinking')"
               :owner-document="ownerDocument"
               class="thread-composer-control"
               :model-value="selectedReasoningEffort"
@@ -932,7 +933,7 @@ const placeholderText = computed(() =>
     ? t('Select a thread to send a message')
     : isPlanModeWaitingForModel.value
       ? t('Loading models for plan mode...')
-      : t('Type a message... (@ files, / skills)'),
+      : t(isMobile.value ? 'Message…' : 'Type a message... (@ files, / skills)'),
 )
 const hasSubmitContent = computed(() =>
   draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0,
@@ -2428,12 +2429,17 @@ watch(
   @apply relative mt-2 sm:mt-3 flex items-center gap-2 sm:gap-4 overflow-visible pb-px;
 }
 
+.thread-composer-settings {
+  @apply flex min-w-0;
+}
+
 .thread-composer-config-trigger {
   @apply inline-flex min-h-8 min-w-0 items-center gap-1 rounded-2xl bg-zinc-100 px-2 py-1 text-[13px] leading-4 text-zinc-700;
 }
 
 .thread-composer-config.thread-composer-attach-menu {
   @apply flex max-w-full flex-col;
+  bottom: calc(100% + 0.5rem);
 }
 
 .thread-composer-config :deep(.composer-dropdown-trigger),
@@ -2658,6 +2664,63 @@ watch(
   .thread-composer-side-icon, .thread-composer-submit-icon,
   .thread-composer-stop-icon, .thread-composer-stop-spinner { @apply size-[18px]; }
   .thread-composer-expand-icon { @apply size-4; }
+}
+
+.thread-composer-shell--compact {
+  @apply grid items-end gap-x-1.5 gap-y-1;
+  grid-template-columns: 2rem minmax(0, 1fr) 2rem;
+}
+
+.thread-composer-shell--compact :is(.thread-composer-controls, .thread-composer-actions) {
+  display: contents;
+}
+
+.thread-composer-shell--compact .thread-composer-settings {
+  grid-area: 1 / 1 / 2 / 3;
+}
+
+.thread-composer-shell--compact .thread-composer-side {
+  grid-area: 1 / 3;
+  background: transparent;
+}
+
+.thread-composer-shell--compact .thread-composer-config-trigger {
+  @apply bg-transparent px-1;
+}
+
+.thread-composer-shell--compact > :is(.thread-composer-attachments, .thread-composer-file-chips, .thread-composer-folder-chips, .thread-composer-skill-chips) {
+  @apply col-span-full mb-0 min-w-0;
+}
+
+.thread-composer-shell--compact .thread-composer-attach {
+  @apply col-start-1 mb-1 flex;
+}
+
+.thread-composer-shell--compact .thread-composer-attach-trigger {
+  @apply rounded-full border border-zinc-300;
+}
+
+.thread-composer-shell--compact .thread-composer-input-wrap {
+  @apply order-1 col-start-2 min-w-0 rounded-xl bg-zinc-100;
+}
+
+.thread-composer-shell--compact .thread-composer-input {
+  @apply block px-3 leading-6;
+  field-sizing: content;
+  max-height: min(8rem, var(--visual-viewport-height, 100dvh) * 0.32);
+}
+
+.thread-composer-shell--compact .thread-composer-file-mentions {
+  inset-inline: -2.375rem;
+  max-height: min(13rem, var(--visual-viewport-height, 100dvh) * 0.4);
+}
+
+.thread-composer-shell--compact .thread-composer-input:has(+ .thread-composer-expand) {
+  @apply pr-10;
+}
+
+.thread-composer-shell--compact :is(.thread-composer-submit, .thread-composer-stop) {
+  @apply order-2 col-start-3 mb-1;
 }
 
 .thread-composer-hidden-input {

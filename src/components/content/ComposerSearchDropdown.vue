@@ -183,28 +183,21 @@ function updateMenuPosition(): void {
   const ownerWindow = root.ownerDocument.defaultView ?? window
   const viewportWidth = ownerWindow.innerWidth
   const viewportHeight = ownerWindow.innerHeight
-  const desiredWidth = Math.min(384, viewportWidth - 16)
+  const desiredWidth = viewportWidth < 640 ? viewportWidth - 16 : Math.min(384, viewportWidth - 16)
   const left = Math.max(8, Math.min(rect.right - desiredWidth, viewportWidth - desiredWidth - 8))
-
-  if (viewportWidth < 640) {
-    menuStyle.value = {
-      position: 'fixed',
-      left: '0.5rem',
-      right: '0.5rem',
-      width: 'auto',
-      top: openDirection.value === 'up' ? 'auto' : `${rect.bottom + 8}px`,
-      bottom: openDirection.value === 'up' ? `${viewportHeight - rect.top + 8}px` : 'auto',
-      zIndex: '120',
-    }
-    return
-  }
+  const viewport = ownerWindow.visualViewport
+  const top = (viewport?.offsetTop ?? 0) + 8
+  const bottom = top + (viewport?.height ?? viewportHeight) - 16
+  // Leave room for the search box and results when the keyboard pushes the trigger up.
+  const menuBottom = Math.min(bottom, Math.max(rect.top - 8, top + 160))
 
   menuStyle.value = {
     position: 'fixed',
     width: `${desiredWidth}px`,
     left: `${left}px`,
     top: openDirection.value === 'up' ? 'auto' : `${rect.bottom + 8}px`,
-    bottom: openDirection.value === 'up' ? `${viewportHeight - rect.top + 8}px` : 'auto',
+    bottom: openDirection.value === 'up' ? `${viewportHeight - menuBottom}px` : 'auto',
+    maxHeight: openDirection.value === 'up' ? `${menuBottom - top}px` : 'none',
     zIndex: '120',
   }
 }
@@ -264,10 +257,14 @@ watch(() => props.ownerDocument?.defaultView ?? window, (ownerWindow, _previous,
   ownerWindow.addEventListener('pointerdown', onDocumentPointerDown)
   ownerWindow.addEventListener('resize', onWindowLayoutChange)
   ownerWindow.addEventListener('scroll', onWindowLayoutChange, true)
+  ownerWindow.visualViewport?.addEventListener('resize', onWindowLayoutChange)
+  ownerWindow.visualViewport?.addEventListener('scroll', onWindowLayoutChange)
   onCleanup(() => {
     ownerWindow.removeEventListener('pointerdown', onDocumentPointerDown)
     ownerWindow.removeEventListener('resize', onWindowLayoutChange)
     ownerWindow.removeEventListener('scroll', onWindowLayoutChange, true)
+    ownerWindow.visualViewport?.removeEventListener('resize', onWindowLayoutChange)
+    ownerWindow.visualViewport?.removeEventListener('scroll', onWindowLayoutChange)
   })
 }, { immediate: true })
 </script>
@@ -296,7 +293,7 @@ watch(() => props.ownerDocument?.defaultView ?? window, (ownerWindow, _previous,
 }
 
 .search-dropdown-menu-wrap {
-  @apply z-[120];
+  @apply z-[120] flex flex-col;
 }
 
 @media (max-width: 639px) {
@@ -306,7 +303,7 @@ watch(() => props.ownerDocument?.defaultView ?? window, (ownerWindow, _previous,
 }
 
 .search-dropdown-search-wrap {
-  @apply p-2 border-b border-zinc-100;
+  @apply shrink-0 p-2 border-b border-zinc-100;
 }
 
 .search-dropdown-search-row {
