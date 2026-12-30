@@ -7048,7 +7048,7 @@ export class AppServerProcess {
       })
     }
     if ((method === 'thread/fork' || method === 'thread/start') && asRecord(params)?.ephemeral === true) {
-      if (this.ephemeralThreadIds.size + this.pendingEphemeralStarts >= EPHEMERAL_HISTORY_MAX_THREADS) throw new Error('Temporary conversation limit reached. Close an existing side conversation first.')
+      if (this.ephemeralThreadIds.size + this.pendingEphemeralStarts >= EPHEMERAL_HISTORY_MAX_THREADS) throw new Error('Temporary conversation limit reached. Clear an unused side conversation to release its context. Closing only hides it.')
       this.pendingEphemeralStarts++
       try {
         const result = await this.call(method, params)
