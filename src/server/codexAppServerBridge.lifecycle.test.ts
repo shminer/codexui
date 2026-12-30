@@ -74,63 +74,49 @@ afterEach(() => {
   spawnMock.mockReset()
 })
 
-describe('default mode questions', () => {
-  it('retains the default preset and asks for a synchronous reply without extra RPCs', async () => {
+describe('questions in collaboration modes', () => {
+  const policy = {
+    kind: 'application',
+    value: expect.stringMatching(/synchronous request_user_input .*wait for an explicit answer.*request_user_input_async for optional feedback/),
+  }
+
+  it.each(['default', 'plan'])('adds the waiting rule to %s without replacing the preset or fetching it', async (mode) => {
     const { server, call } = readyServer()
-    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
-    await server.rpc('collaborationMode/list', {})
+    call.mockResolvedValue({})
     const settings = { model: 'test', reasoning_effort: 'medium', developer_instructions: null }
-    await server.rpc('turn/start', { threadId: 't', collaborationMode: { mode: 'default', settings } })
-    expect(call).toHaveBeenCalledTimes(2)
-    expect(call).toHaveBeenLastCalledWith('turn/start', {
-      threadId: 't',
-      collaborationMode: {
-        mode: 'default',
-        settings: { ...settings, developer_instructions: expect.stringMatching(/^Default rules\.\n\n.*synchronous request_user_input.*wait for the reply/) },
-      },
+    const params = { threadId: 't', collaborationMode: { mode, settings } }
+    await server.rpc('turn/start', params)
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledWith('turn/start', {
+      ...params,
+      additionalContext: { codexui_questions: policy },
     })
     expect(settings.developer_instructions).toBeNull()
+    expect(params).not.toHaveProperty('additionalContext')
   })
 
-  it('sends immediately before, during and after a failed preset read', async () => {
+  it('retains custom instructions and other context when the mode list only contains metadata', async () => {
     const { server, call } = readyServer()
-    const params = { threadId: 't', collaborationMode: { mode: 'default', settings: { developer_instructions: null } } }
-    const list = deferred()
-    call.mockImplementation(async method => method === 'collaborationMode/list' ? list.promise : {})
-    await server.rpc('turn/start', params)
-    const loading = server.rpc('collaborationMode/list', {})
-    await server.rpc('turn/start', params)
-    list.reject(new Error('Unavailable'))
-    await expect(loading).rejects.toThrow('Unavailable')
-    await server.rpc('turn/start', params)
-    expect(call.mock.calls).toEqual([
-      ['turn/start', params], ['collaborationMode/list', {}], ['turn/start', params], ['turn/start', params],
-    ])
-  })
-
-  it('drops the previous instructions when the refreshed preset is empty', async () => {
-    const { server, call } = readyServer()
-    const params = { threadId: 't', collaborationMode: { mode: 'default', settings: { developer_instructions: null } } }
-    for (const instructions of ['Default rules.', null]) {
-      call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: instructions }] })
-      await server.rpc('collaborationMode/list', {})
-    }
-    await server.rpc('turn/start', params)
-    expect(call).toHaveBeenLastCalledWith('turn/start', params)
-  })
-
-  it('leaves Plan and explicit developer instructions intact', async () => {
-    const { server, call } = readyServer()
-    call.mockResolvedValueOnce({ data: [{ mode: 'default', developer_instructions: 'Default rules.' }] })
+    call.mockResolvedValueOnce({ data: [{ name: 'Default', mode: 'default', model: null, reasoning_effort: null }] })
+      .mockResolvedValue({})
     await server.rpc('collaborationMode/list', {})
-    for (const collaborationMode of [
-      { mode: 'plan', settings: { developer_instructions: null } },
-      { mode: 'default', settings: { developer_instructions: 'Custom rules.' } },
-    ]) {
-      const params = { threadId: 't', collaborationMode }
-      await server.rpc('turn/start', params)
-      expect(call).toHaveBeenLastCalledWith('turn/start', params)
-    }
+    const collaborationMode = { mode: 'default', settings: { developer_instructions: 'Custom rules.' } }
+    const additionalContext = { editor: { kind: 'untrusted', value: 'Selection' } }
+    await server.rpc('turn/start', { threadId: 't', collaborationMode, additionalContext })
+    expect(call).toHaveBeenLastCalledWith('turn/start', {
+      threadId: 't',
+      collaborationMode,
+      additionalContext: { ...additionalContext, codexui_questions: policy },
+    })
+    expect(additionalContext).not.toHaveProperty('codexui_questions')
+  })
+
+  it('leaves plain turns without a collaboration mode unchanged', async () => {
+    const { server, call } = readyServer()
+    call.mockResolvedValue({})
+    const params = { threadId: 't', input: [{ type: 'text', text: 'Hello' }] }
+    await server.rpc('turn/start', params)
+    expect(call).toHaveBeenCalledWith('turn/start', params)
   })
 })
 

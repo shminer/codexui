@@ -6278,7 +6278,7 @@ const MERGEABLE_ITEM_TYPES = new Set([
   'fileChange',
 ])
 
-const WAIT_FOR_USER_INPUT = 'When a decision requires the user’s answer, use the synchronous request_user_input tool and wait for the reply. If unavailable, end the turn with the question.'
+const WAIT_FOR_USER_INPUT = 'When asking the user to decide or when asked to wait, use synchronous request_user_input and wait for an explicit answer before acting on that decision. Never infer an answer from silence, a default option or a tool acknowledgement. If unavailable, end the turn with the question. Reserve request_user_input_async for optional feedback.'
 
 export class AppServerProcess {
   readonly ephemeralHistory = new EphemeralHistoryStore()
@@ -6289,7 +6289,6 @@ export class AppServerProcess {
   private lifecycleEpoch = 0
   private initialized = false
   private initializePromise: Promise<void> | null = null
-  private defaultModeInstructions = ''
   private stdoutLines: ReturnType<typeof createInterface> | null = null
   private nextId = 1
   private stopping = false
@@ -6369,7 +6368,6 @@ export class AppServerProcess {
   private start(): void {
     if (this.process) return
 
-    this.defaultModeInstructions = ''
     this.stopping = false
     const config = this.buildAppServerConfig()
     this.activeConfigSignature = this.getAppServerConfigSignature(config)
@@ -7065,22 +7063,15 @@ export class AppServerProcess {
         if (epoch === this.lifecycleEpoch) this.pendingEphemeralStarts--
       }
     }
-    // Only reuse a preset already returned to the UI. Sending must never wait for it.
-    if (method === 'collaborationMode/list') {
-      const result = await this.call(method, params)
-      this.assertLifecycleEpoch(epoch)
-      const modes = asRecord(result)?.data
-      const preset = Array.isArray(modes) ? modes.map(asRecord).find(row => row?.mode === 'default') : null
-      const base = readNonEmptyString(preset?.developer_instructions)
-      this.defaultModeInstructions = base ? `${base}\n\n${WAIT_FOR_USER_INPUT}` : ''
-      return result
-    }
-    if (method === 'turn/start' && this.defaultModeInstructions) {
-      const turn = asRecord(params)
-      const mode = asRecord(turn?.collaborationMode)
-      const settings = asRecord(mode?.settings)
-      if (mode?.mode === 'default' && settings?.developer_instructions === null) {
-        params = { ...turn, collaborationMode: { ...mode, settings: { ...settings, developer_instructions: this.defaultModeInstructions } } }
+    // Preset metadata omits the built-in instructions. Keep them by adding separate application context.
+    const turn = method === 'turn/start' ? asRecord(params) : null
+    if (turn?.collaborationMode) {
+      params = {
+        ...turn,
+        additionalContext: {
+          ...asRecord(turn.additionalContext),
+          codexui_questions: { kind: 'application', value: WAIT_FOR_USER_INPUT },
+        },
       }
     }
     const request = this.call(method, params)
