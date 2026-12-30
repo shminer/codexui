@@ -1167,7 +1167,10 @@
     :load-latest-messages="loadLatestMessages"
     :pending-requests="sideConversationServerRequests"
     :live-overlay="sideConversationLiveOverlay"
-    :error="sideConversationError || sideConversationHistoryError"
+    :error="sideConversationError || sideConversationHistoryError || (sideStorageFailed ? t('Local side history unavailable') : '')"
+    :initial-draft="sideDraft"
+    :context-expired="sideContextExpired"
+    @draft-change="sideDraft = $event"
     :is-opening="isSideConversationOpening"
     :is-turn-in-progress="isSideConversationInProgress"
     :is-updating-speed-mode="isUpdatingSpeedMode"
@@ -1483,6 +1486,9 @@ const {
   sideConversationLiveOverlay,
   sideConversationServerRequests,
   sideConversationError,
+  sideContextExpired,
+  sideStorageFailed,
+  sideDraft,
   sideConversationHistoryError,
   isSideConversationOpen,
   isSideConversationVisible,
@@ -1557,8 +1563,8 @@ const {
   reorderSideConversationQueuedMessage,
   steerSideConversationQueuedMessage,
   interruptSideConversationTurn,
-  discardSideConversationInBackground,
-  discardSideConversationOnPageHide,
+  detachSideConversation,
+  saveSideConversation,
   setActiveAccountStorageId,
   selectedThreadQueuedMessages,
   removeQueuedMessage,
@@ -2249,7 +2255,7 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKeyDown)
   document.addEventListener('visibilitychange', onDocumentVisibilityChange)
   window.addEventListener('pageshow', onWindowPageShow)
-  window.addEventListener('pagehide', discardSideConversationOnPageHide)
+  window.addEventListener('pagehide', saveSideConversation)
   window.addEventListener('focus', onWindowFocus)
   window.addEventListener('resize', updateVisualViewportState)
   window.visualViewport?.addEventListener('resize', updateVisualViewportState)
@@ -2284,7 +2290,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onWindowKeyDown)
   document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
   window.removeEventListener('pageshow', onWindowPageShow)
-  window.removeEventListener('pagehide', discardSideConversationOnPageHide)
+  window.removeEventListener('pagehide', saveSideConversation)
   window.removeEventListener('focus', onWindowFocus)
   window.removeEventListener('resize', updateVisualViewportState)
   window.visualViewport?.removeEventListener('resize', updateVisualViewportState)
@@ -2755,7 +2761,7 @@ async function onSwitchAccount(storageId: string): Promise<void> {
   confirmingRemoveAccountId.value = ''
   isSwitchingAccounts.value = true
   try {
-    discardSideConversationInBackground()
+    detachSideConversation()
     const nextActiveAccount = await switchAccount(storageId)
     accounts.value = accounts.value.map((account) => (
       account.storageId === storageId
@@ -2850,7 +2856,7 @@ async function onRemoveAccount(storageId: string): Promise<void> {
   confirmingRemoveAccountId.value = ''
   removingAccountId.value = storageId
   try {
-    if (targetAccount.isActive) discardSideConversationInBackground()
+    if (targetAccount.isActive) detachSideConversation()
     const result = await removeAccount(storageId)
     accounts.value = result.accounts
     stopPolling()

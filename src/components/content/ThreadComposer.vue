@@ -599,6 +599,7 @@ const props = withDefaults(defineProps<{
   activeThreadId: string
   ownerDocument?: Document
   persistDraft?: boolean
+  initialDraft?: ComposerDraftPayload
   allowGoal?: boolean
   allowSideConversation?: boolean
   cwd?: string
@@ -675,6 +676,7 @@ export type ThreadComposerExposed = {
 }
 
 const emit = defineEmits<{
+  'draft-change': [payload: ComposerDraftPayload]
   submit: [payload: SubmitPayload]
   interrupt: []
   'open-side-conversation': []
@@ -2106,7 +2108,7 @@ watch(
       persistDraftForThread(lastActiveThreadId, getCurrentDraftPayload())
     }
     clearDraftState()
-    const restored = props.persistDraft === false ? null : loadPersistedDraftForThread(nextThreadId)
+    const restored = props.persistDraft === false ? props.initialDraft : loadPersistedDraftForThread(nextThreadId)
     if (restored) {
       replaceDraftState(restored)
       onInputChange()
@@ -2122,6 +2124,7 @@ watch(
 )
 
 watch([draft, selectedImages, fileAttachments, selectedSkills], () => {
+  if (props.persistDraft === false && lastActiveThreadId) emit('draft-change', getCurrentDraftPayload())
   if (!lastActiveThreadId || props.persistDraft === false) return
   persistDraftForThread(lastActiveThreadId, getCurrentDraftPayload())
 }, { deep: true })

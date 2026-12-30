@@ -3480,7 +3480,7 @@ describe('side conversation lifecycle', () => {
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled()
   })
 
-  it('clears the side conversation and sends one pagehide cleanup while turn/start is pending', async () => {
+  it('saves without discarding a pending side turn on pagehide', async () => {
     installTestWindow()
     gatewayMocks.startSideConversation.mockResolvedValue({ threadId: 'side-pagehide' })
     let resolveTurnStart: (turnId: string) => void = () => {}
@@ -3492,14 +3492,10 @@ describe('side conversation lifecycle', () => {
     await state.openSideConversation('parent-thread')
     const sendPromise = state.sendSideConversationMessage('question')
     await Promise.resolve()
-    state.discardSideConversationOnPageHide()
-
-    expect(state.isSideConversationOpen.value).toBe(false)
-    expect(state.sideConversationThreadId.value).toBe('')
-    expect(gatewayMocks.discardSideConversationThreadOnPageHide).toHaveBeenCalledWith(
-      'side-pagehide',
-      undefined,
-    )
+    state.saveSideConversation()
+    expect(state.isSideConversationOpen.value).toBe(true)
+    expect(state.sideConversationThreadId.value).toBe('side-pagehide')
+    expect(gatewayMocks.discardSideConversationThreadOnPageHide).not.toHaveBeenCalled()
     resolveTurnStart('side-pagehide-turn')
     await sendPromise
   })

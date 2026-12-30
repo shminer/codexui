@@ -94,6 +94,8 @@
             :active-thread-id="threadId"
             :owner-document="popupTarget?.ownerDocument"
             :persist-draft="false"
+            :initial-draft="initialDraft"
+            @draft-change="emit('draft-change', $event)"
             :allow-goal="false"
             :allow-side-conversation="false"
             :cwd="cwd"
@@ -115,7 +117,7 @@
             :has-queue-above="queuedMessages.length > 0"
             :send-with-enter="sendWithEnter"
             :in-progress-submit-mode="inProgressSubmitMode"
-            :disabled="isOpening || !threadId"
+            :disabled="isOpening || !threadId || contextExpired"
             @submit="emit('send', $event)"
             @steer-first-queued-message="emit('steer-first-queued-message')"
             @interrupt="emit('interrupt')"
@@ -168,7 +170,7 @@ import IconTablerMinimize from '../icons/IconTablerMinimize.vue'
 import IconTablerX from '../icons/IconTablerX.vue'
 import QueuedMessages from './QueuedMessages.vue'
 import ThreadConversation from './ThreadConversation.vue'
-import ThreadComposer, { type SubmitPayload, type ThreadComposerExposed } from './ThreadComposer.vue'
+import ThreadComposer, { type ComposerDraftPayload, type SubmitPayload, type ThreadComposerExposed } from './ThreadComposer.vue'
 import ThreadPendingRequestPanel from './ThreadPendingRequestPanel.vue'
 import {
   clampTerminalWindowRect,
@@ -187,6 +189,8 @@ type SideConversationWindowGesture = {
 }
 
 const props = defineProps<{
+  initialDraft?: ComposerDraftPayload
+  contextExpired?: boolean
   threadId: string
   chatWidth: number
   historyTruncated: boolean
@@ -229,6 +233,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'draft-change': [payload: ComposerDraftPayload]
   'reading-history-change': [reading: boolean]
   minimize: []
   end: []
