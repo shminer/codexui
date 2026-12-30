@@ -4300,6 +4300,40 @@ describe('provider model selection', () => {
     expect(state.readModelIdForThread('')).toBe('gpt-5.6')
   })
 
+  it('selects concrete catalog defaults without pinning them over future recommendations', async () => {
+    installTestWindow()
+    gatewayMocks.getThreadGroupsPage.mockResolvedValue({ groups: [], nextCursor: null })
+    gatewayMocks.getAvailableCollaborationModes.mockResolvedValue([])
+    gatewayMocks.getSkillsList.mockResolvedValue([])
+    gatewayMocks.getAccountRateLimits.mockResolvedValue(null)
+    gatewayMocks.getCurrentModelConfig.mockResolvedValue({
+      model: '', providerId: '', reasoningEffort: '', speedMode: 'standard',
+    })
+    let recommended = 'second'
+    gatewayMocks.getAvailableModelIds.mockImplementation(async ({ onModelCatalog }) => {
+      onModelCatalog([
+        { id: 'first', isDefault: recommended === 'first', defaultReasoningEffort: 'low', supportedReasoningEfforts: ['low', 'medium'] },
+        { id: 'second', isDefault: recommended === 'second', defaultReasoningEffort: 'high', supportedReasoningEfforts: ['medium', 'high'] },
+      ])
+      return ['first', 'second']
+    })
+    const state = useDesktopState()
+    const refresh = () => state.refreshAll({ includeSelectedThreadMessages: false, awaitAncillaryRefreshes: true })
+    await refresh()
+    expect(state.readModelIdForThread('__new-thread__')).toBe('second')
+    expect(state.selectedReasoningEffort.value).toBe('high')
+    recommended = 'first'
+    await refresh()
+    expect(state.selectedModelId.value).toBe('first')
+    expect(state.selectedReasoningEffort.value).toBe('low')
+    state.setSelectedModelIdForThread('__new-thread__', 'second')
+    expect(state.selectedReasoningEffort.value).toBe('high')
+    state.setSelectedReasoningEffort('medium')
+    await refresh()
+    expect(state.readModelIdForThread('')).toBe('second')
+    expect(state.selectedReasoningEffort.value).toBe('medium')
+  })
+
   it('keeps the Max reasoning effort reported for GPT-5.6', async () => {
     installTestWindow()
     gatewayMocks.getThreadGroupsPage.mockResolvedValue({ groups: [], nextCursor: null })

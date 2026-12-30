@@ -685,12 +685,14 @@ describe('getAvailableModelIds', () => {
     ])
   })
 
-  it('reports Max and Ultra capabilities from model/list', async () => {
+  it('reports the visible default model, its recommended effort and Max and Ultra capabilities', async () => {
     let catalog: unknown = null
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       result: {
-        data: [{
+        data: [{ id: 'hidden', hidden: true, isDefault: true }, {
           id: 'gpt-5.6',
+          isDefault: true,
+          defaultReasoningEffort: 'xhigh',
           supportedReasoningEfforts: [
             { reasoningEffort: 'xhigh', description: 'Extra high' },
             { reasoningEffort: 'max', description: 'Max' },
@@ -713,6 +715,8 @@ describe('getAvailableModelIds', () => {
 
     expect(catalog).toEqual([{
       id: 'gpt-5.6',
+      isDefault: true,
+      defaultReasoningEffort: 'xhigh',
       supportedReasoningEfforts: ['xhigh', 'max', 'ultra'],
     }])
   })

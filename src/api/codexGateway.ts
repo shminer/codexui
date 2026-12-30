@@ -301,6 +301,8 @@ type ProviderModelsResponse = {
 
 export type ModelCatalogEntry = {
   id: string
+  isDefault: boolean
+  defaultReasoningEffort?: ReasoningEffort
   supportedReasoningEfforts: ReasoningEffort[]
 }
 
@@ -2457,10 +2459,12 @@ export async function getAvailableModelIds(options: {
     const payload = await callRpc<ModelListResponse>('model/list', params)
     for (const row of payload.data) {
       const candidate = row.id || row.model
-      if (!candidate) continue
+      if (!candidate || row.hidden) continue
       if (!ids.includes(candidate)) ids.push(candidate)
       catalog.set(candidate, {
         id: candidate,
+        isDefault: row.isDefault === true,
+        defaultReasoningEffort: isReasoningEffort(row.defaultReasoningEffort) ? row.defaultReasoningEffort : undefined,
         supportedReasoningEfforts: Array.isArray(row.supportedReasoningEfforts)
           ? row.supportedReasoningEfforts
             .map((option) => option.reasoningEffort)
