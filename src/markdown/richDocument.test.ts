@@ -1,7 +1,8 @@
 import { getSchema } from '@tiptap/core'
 import { Transform } from '@tiptap/pm/transform'
 import { describe, expect, it } from 'vitest'
-import { openDocument, resourceUrl, richExtensions } from './richDocument'
+import { openDocument, richExtensions } from './richDocument'
+import { resourceUrl } from './resources'
 
 const cwd = '/project/notes'
 
@@ -47,10 +48,29 @@ describe('Markdown visual editor', () => {
     expect(row.child(1).child(0).child(0).attrs.value).toBe('|x|')
   })
 
-  it('preserves HTML as source instead of opening it in the document', () => {
+  it('preserves HTML as inert source without disabling the surrounding paragraph', () => {
     const { original } = parse('<script>alert("hello")</script>\n\ntext <img src="x">')
     expect(original.child(0).type.name).toBe('rawSource')
-    expect(original.child(1).type.name).toBe('rawSource')
+    expect(original.child(1).type.name).toBe('paragraph')
+    expect(original.child(1).child(1).type.name).toBe('rawInline')
+    expect(original.child(1).child(1).attrs.raw).toBe('<img src="x">')
+  })
+
+  it('only treats plain br tags as hard breaks and retains inline comments on edit', () => {
+    const { original, schema, serialize } = parse('Old<br/>next<!-- id --><br onclick="bad()">')
+    expect(original.firstChild?.child(1).type.name).toBe('hardBreak')
+    expect(original.firstChild?.child(4).type.name).toBe('rawInline')
+    const changed = new Transform(original).replaceWith(1, 4, schema.text('New')).doc
+    expect(serialize(changed)).toContain('next<!-- id --><br onclick="bad()">')
+  })
+
+  it('resolves later references and preserves duplicate definitions and blank lines across node rebuilds', () => {
+    const tail = '\n\n[manual][doc]\n\n\n[doc]: docs/readme.md\n[doc]: another.md\n\n__body__\n\n'
+    const { original, schema, serialize } = parse('\n# Old' + tail)
+    const link = original.child(1).child(0).marks.find(mark => mark.type.name === 'link')
+    expect(link?.attrs.href).toBe('docs/readme.md')
+    const changed = new Transform(original).replaceWith(1, 4, schema.text('New')).doc
+    expect(serialize(schema.nodeFromJSON(changed.toJSON()))).toBe('\n# New' + tail)
   })
 
   it('resolves local files against the document and rejects active URL schemes', () => {
