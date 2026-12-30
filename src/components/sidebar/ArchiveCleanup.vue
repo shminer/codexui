@@ -45,6 +45,8 @@ async function scan(remove: boolean) {
   if (busy.value || !Number.isFinite(cutoff) || date.value > before(0)) return
   busy.value = true
   status.value = t('Loading titles...')
+  const removed = new Set<string>()
+  const unsubscribe = props.actions.subscribeRemoved(id => removed.add(id))
   try {
     const current = await archivedBefore(cutoff, () => disposed)
     if (!remove) {
@@ -59,7 +61,7 @@ async function scan(remove: boolean) {
     for (const [id, updated] of confirmed) {
       if (disposed) return
       status.value = t('Deleting...') + ' ' + (deleted + skipped + failed.size + 1) + '/' + confirmed.size
-      if (current.get(id) !== updated || props.actions.pending.value.has(id)) skipped++
+      if (removed.has(id) || current.get(id) !== updated || props.actions.pending.value.has(id)) skipped++
       else if (await props.actions.deleteConfirmed(id)) deleted++
       else failed.set(id, updated)
     }
@@ -68,6 +70,7 @@ async function scan(remove: boolean) {
   } catch (error) {
     status.value = String(error)
   } finally {
+    unsubscribe()
     busy.value = false
   }
 }
