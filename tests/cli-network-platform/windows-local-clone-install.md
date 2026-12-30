@@ -42,7 +42,7 @@ $env:PREFIX = $prefix
 
 - `pnpm run install:local` runs `scripts/install-local.bat`; it does not require `sh`, Git Bash, or WSL.
 - The installation creates only `codexui.cmd` and `codexui-safe.cmd` command names directly under the configured prefix, without legacy aliases.
-- Both version commands print `1.1.0`; `codexui --help` succeeds, and `codexui-safe doctor` reports `codexui-safe doctor: ok`.
+- Both version commands print `1.2.0`; `codexui --help` succeeds, and `codexui-safe doctor` reports `codexui-safe doctor: ok`.
 - A normal install with no `PREFIX` override uses `npm prefix --global`, which must be on `PATH` for the commands to resolve by name.
 
 ## Rollback / cleanup

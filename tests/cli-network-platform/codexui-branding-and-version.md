@@ -1,8 +1,8 @@
-# codexui 1.1.0 包命令与服务更名
+# codexui 1.2.0 包命令与服务更名
 
 ## 前提
 
-- 本地仓库依赖已安装；包为 `codexui@1.1.0` 且 `private: true`。
+- 本地仓库依赖已安装；包为 `codexui@1.2.0` 且 `private: true`。
 - 构建、运行时测试和安装须由人工执行；Agent 仅执行当前约定允许的静态检查。
 - 安装检查使用独立临时前缀，不操作现有服务、密码或用户数据。
 
@@ -10,9 +10,9 @@
 
 | 操作 | 预期 |
 | --- | --- |
-| 检查 `package.json` | 名称 `codexui`、版本 `1.1.0`、`private: true`；`bin` 仅有 `codexui` 和 `codexui-safe` |
+| 检查 `package.json` | 名称 `codexui`、版本 `1.2.0`、`private: true`；`bin` 仅有 `codexui` 和 `codexui-safe` |
 | 人工执行 `PREFIX=/tmp/codexui-brand-check pnpm run install:local` | 安装当前仓库，不卸载旧包、不清理旧别名；新前缀只生成两个新命令 |
-| 执行 `/tmp/codexui-brand-check/bin/codexui --version` 与 `/tmp/codexui-brand-check/bin/codexui-safe --version` | 均仅输出 `1.1.0`，不登录、不安装 Codex、不监听端口、不创建密码或进程状态 |
+| 执行 `/tmp/codexui-brand-check/bin/codexui --version` 与 `/tmp/codexui-brand-check/bin/codexui-safe --version` | 均仅输出 `1.2.0`，不登录、不安装 Codex、不监听端口、不创建密码或进程状态 |
 | 两个命令分别执行 `--help` | 帮助头部使用对应新名称，提供 `--version` |
 | 人工执行 `pnpm exec vitest run src/cli/safe.entry.test.ts src/safe/packaging.test.ts src/safe/state.test.ts` | 用例通过；版本检查在无 Codex PATH、空临时数据目录中完成 |
 | 检查 `packaging/systemd/codexui-safe.service.in` 和 `scripts/*user-service.sh` | unit 名称统一为 `codexui-safe.service`，ExecStart 为 `codexui-safe`；原密码路径、运行参数、监听策略不变 |

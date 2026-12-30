@@ -1,6 +1,6 @@
 # codexui
 
-当前版本：**1.1.0**。基于 Codex app-server 的浏览器界面，支持桌面和移动设备。
+当前版本：**1.2.0**。基于 Codex app-server 的浏览器界面，支持桌面和移动设备。
 
 本项目保留 `private: true`，从当前仓库本地安装；没有发布 `codexui` npm 包，请勿使用 `npx codexui` 获取本项目。
 
@@ -35,7 +35,7 @@ codexui --help
 codexui-safe doctor
 ```
 
-两个 `--version` 均应显示 `1.1.0`，只查询版本，不启动服务器或登录流程。
+两个 `--version` 均应显示 `1.2.0`，只查询版本，不启动服务器或登录流程。
 
 ### 旧安装注意事项
 

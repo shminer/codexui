@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This repository maintains the upstream-compatible `codexui` command and a hardened `codexui-safe` module in one build. The private local package is named `codexui`, currently version `1.1.0`; do not publish it or use `npx codexui` to install it. Keep shared UI and bridge behavior in the upstream paths; implement safety differences through explicit policy injection so upstream updates remain reviewable.
+This repository maintains the upstream-compatible `codexui` command and a hardened `codexui-safe` module in one build. The private local package is named `codexui`, currently version `1.2.0`; do not publish it or use `npx codexui` to install it. Keep shared UI and bridge behavior in the upstream paths; implement safety differences through explicit policy injection so upstream updates remain reviewable.
 
 ## Architecture
 

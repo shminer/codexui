@@ -25,7 +25,7 @@ describe('local installation packaging', () => {
     }
     expect(packageJson.private).toBe(true)
     expect(packageJson.name).toBe('codexui')
-    expect(packageJson.version).toBe('1.1.0')
+    expect(packageJson.version).toBe('1.2.0')
     expect(packageJson.scripts?.['install:local']).toBe('node scripts/install-local.cjs')
     expect(packageJson.scripts?.['service:install']).toBe('sh scripts/install-user-service.sh')
     expect(packageJson.scripts?.['service:restart']).toBe('systemctl --user restart codexui-safe.service')

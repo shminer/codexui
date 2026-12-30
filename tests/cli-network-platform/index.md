@@ -10,7 +10,7 @@ Return to the [manual test index](../../tests.md).
 
 | Section |
 | --- |
-| [codexui 1.1.0 包命令与服务更名](codexui-branding-and-version.md) |
+| [codexui 1.2.0 包命令与服务更名](codexui-branding-and-version.md) |
 | [Missing Codex CLI chat error](missing-codex-cli-chat-error.md) |
 | [Startup avoids duplicate setup probes](startup-avoids-duplicate-setup-probes.md) |
 | [Feature: modular safe CLI local install and tailnet service](modular-safe-cli-local-install-and-tailnet-service.md) |
