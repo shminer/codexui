@@ -166,7 +166,7 @@ import IconTablerChevronLeft from '../icons/IconTablerChevronLeft.vue'
 import IconTablerLayoutSidebar from '../icons/IconTablerLayoutSidebar.vue'
 import IconTablerLayoutSidebarFilled from '../icons/IconTablerLayoutSidebarFilled.vue'
 import IconTablerX from '../icons/IconTablerX.vue'
-import ThreadConversation from './ThreadConversation.vue'
+import ThreadConversation from './AsyncThreadConversation'
 import {
   clampDesktopPanelWidth,
   canExpandDesktopPanel,

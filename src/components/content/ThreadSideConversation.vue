@@ -178,7 +178,7 @@ import IconTablerMinimize from '../icons/IconTablerMinimize.vue'
 import IconTablerX from '../icons/IconTablerX.vue'
 import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import QueuedMessages from './QueuedMessages.vue'
-import ThreadConversation from './ThreadConversation.vue'
+import ThreadConversation from './AsyncThreadConversation'
 import ThreadComposer, { type ComposerDraftPayload, type SubmitPayload, type ThreadComposerExposed } from './ThreadComposer.vue'
 import ThreadPendingRequestPanel from './ThreadPendingRequestPanel.vue'
 import {

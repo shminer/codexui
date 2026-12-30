@@ -1339,6 +1339,7 @@ import { useRoute, useRouter } from 'vue-router'
 import DesktopLayout from './components/layout/DesktopLayout.vue'
 import SidebarThreadTree from './components/sidebar/SidebarThreadTree.vue'
 import ThreadLibrary from './components/sidebar/ThreadLibrary.vue'
+import ThreadConversation from './components/content/AsyncThreadConversation'
 import { useArchivedThreadActions } from './components/sidebar/useArchivedThreadActions'
 import type { UiThreadResource } from './threadResources'
 import ContentHeader from './components/content/ContentHeader.vue'
@@ -1406,7 +1407,6 @@ import { copyTextToClipboard } from './utils/clipboard'
 import { CHAT_WIDTH_MIN, CHAT_WIDTH_MAX, CHAT_WIDTH_STEP, CHAT_WIDTH_DEFAULT, loadChatWidthPref, saveChatWidthPref, normalizeChatWidth } from './chatWidth'
 import { canShowBothDesktopSidebars, MIN_DESKTOP_SPLIT_WIDTH, MIN_DESKTOP_THREAD_SPACE } from './components/content/threadSubagentPanelState'
 
-const ThreadConversation = defineAsyncComponent(() => import('./components/content/ThreadConversation.vue'))
 const ThreadSideConversation = defineAsyncComponent(() => import('./components/content/ThreadSideConversation.vue'))
 const ThreadSubagentPanel = defineAsyncComponent(() => import('./components/content/ThreadSubagentPanel.vue'))
 const ThreadTerminalPanel = defineAsyncComponent(() => import('./components/content/ThreadTerminalPanel.vue'))

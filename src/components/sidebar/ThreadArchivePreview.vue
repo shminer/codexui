@@ -21,7 +21,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useThreadHistoryWindow } from '../../composables/useThreadHistoryWindow'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import type { UiThread } from '../../types/codex'
-import ThreadConversation from '../content/ThreadConversation.vue'
+import ThreadConversation from '../content/AsyncThreadConversation'
 import IconTablerX from '../icons/IconTablerX.vue'
 
 const props = defineProps<{ thread: UiThread }>()

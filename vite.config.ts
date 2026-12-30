@@ -98,11 +98,18 @@ export default defineConfig({
       input: { main: "index.html", markdown: "src/markdown/entry.ts" },
       output: {
         entryFileNames: chunk => chunk.name === "markdown" ? "assets/markdown.js" : "assets/[name]-[hash].js",
+        manualChunks(id) {
+          // Keep shared dependencies independent of the chat and editor entry points.
+          if (id.includes("/node_modules/vue/")) return "vue-runtime";
+          if (id.endsWith("/src/pathUtils.ts")) return "paths";
+          if (id.endsWith("/src/composables/useDesktopState.ts")) return "desktop-state";
+          if (id.includes("/node_modules/prosemirror-")) return "prosemirror";
+          // Avoid pulling Ace into unrelated chunks that use the same CommonJS helpers.
+          if (id === "\0commonjsHelpers.js") return "commonjs-helpers";
+          if (id.endsWith("/ace-builds/src-noconflict/ace.js")) return "ace-core";
+        },
       },
     },
-  },
-  esbuild: {
-    minifyIdentifiers: false,
   },
   define: {
     "import.meta.env.VITE_WORKTREE_NAME": JSON.stringify(worktreeName),
