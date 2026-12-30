@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 
 describe('ThreadConversation per-block copy integration', () => {
   it('adds copy controls only to fenced Markdown code blocks', async () => {
-    const source = await readFile(new URL('./ThreadConversation.vue', import.meta.url), 'utf8')
+    const source = await readFile(new URL('./MessageBlockRenderer.vue', import.meta.url), 'utf8')
     expect(source.match(/<CopyableOutputBlock\b/gu)).toHaveLength(1)
-    expect(source).toContain(':copy-text="block.value"')
+    expect(source).toContain(':copy-text="block.text"')
     expect(source).toContain('label="Copy code block"')
     expect(source).not.toContain('messageBlockCopyText')
     expect(source).not.toContain('messageBlockCopyLabel')
@@ -20,12 +20,13 @@ describe('ThreadConversation per-block copy integration', () => {
   it('renders fenced code nested in list items through the recursive copyable block renderer', async () => {
     const conversationSource = await readFile(new URL('./ThreadConversation.vue', import.meta.url), 'utf8')
     expect(conversationSource).toContain("import MessageBlockRenderer from './MessageBlockRenderer.vue'")
-    expect(conversationSource.match(/<MessageBlockRenderer\s+:item="item"/gu)).toHaveLength(2)
+    expect(conversationSource).toContain(':blocks="getMessageBlocks(message)"')
     expect(conversationSource).not.toContain('v-html="renderListItemContentAsHtml(item)"')
 
     const rendererSource = await readFile(new URL('./MessageBlockRenderer.vue', import.meta.url), 'utf8')
-    expect(rendererSource).toContain("block.kind === 'codeBlock'")
-    expect(rendererSource).toContain(':copy-text="block.value"')
+    expect(rendererSource).toContain("block.type === 'code'")
+    expect(rendererSource).toContain(':blocks="item.tokens"')
+    expect(rendererSource).toContain(':copy-text="block.text"')
     expect(rendererSource).toContain('label="Copy code block"')
     expect(rendererSource).toContain('<MessageBlockRenderer')
     expect(rendererSource.match(/<CopyableOutputBlock\b/gu)).toHaveLength(1)

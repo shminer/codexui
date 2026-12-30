@@ -4,7 +4,7 @@ import ts from 'typescript'
 import { parse } from 'vue/compiler-sfc'
 import { describe, expect, it, vi } from 'vitest'
 import { BoundedRenderCache } from './boundedRenderCache'
-import type { MessageBlock } from './messageBlockTypes'
+import type { Token as MessageBlock } from 'marked'
 
 const script = parse(readFileSync(new URL('./ThreadConversation.vue', import.meta.url), 'utf8')).descriptor.scriptSetup!.content
 const ast = ts.createSourceFile('conversation.ts', script, ts.ScriptTarget.Latest, true)
@@ -19,7 +19,7 @@ function setup() {
     markdownBlockCache: new BoundedRenderCache<string, MessageBlock[]>(),
     hasStreamingMarkdown: { value: false },
     MARKDOWN_BLOCK_CACHE_LIMIT: 300,
-    parseMessageBlocks: vi.fn((text: string): MessageBlock[] => [{ kind: 'codeBlock', language: 'mermaid', value: text }]),
+    parseMessageBlocks: vi.fn((text: string): MessageBlock[] => [{ type: 'code', lang: 'mermaid', text, raw: text }]),
   }
   const context = createContext(state)
   runInContext(code, context)
