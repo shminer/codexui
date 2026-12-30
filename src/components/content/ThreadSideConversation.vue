@@ -303,33 +303,43 @@ function popOut(): void {
   if (!opened) return
   stopSideConversationWindowGesture()
   popupWindow = opened
-  opened.addEventListener('load', () => {
-    if (popupWindow !== opened || opened.closed) return
-    const popupDocument = opened.document
-    popupDocument.title = t('Side conversation')
-    const viewport = popupDocument.querySelector<HTMLMetaElement>('meta[name="viewport"]') ?? popupDocument.createElement('meta')
-    viewport.name = 'viewport'
-    viewport.content = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
-      ?? 'width=device-width, initial-scale=1.0'
-    popupDocument.head.appendChild(viewport)
-    const base = popupDocument.createElement('base')
-    base.href = document.baseURI
-    popupDocument.head.appendChild(base)
-    for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
-      popupDocument.head.appendChild(style.cloneNode(true))
-    }
-    const syncTheme = (): void => {
-      popupDocument.documentElement.className = document.documentElement.className
-      popupDocument.documentElement.style.cssText = document.documentElement.style.cssText
-    }
-    syncTheme()
-    popupThemeObserver = new MutationObserver(syncTheme)
-    popupThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
-    opened.addEventListener('pagehide', () => {
-      if (popupWindow === opened) returnFromPopup()
-    }, { once: true })
-    popupTarget.value = popupDocument.body
+}
+
+function onPopupReady(event: MessageEvent): void {
+  const opened = popupWindow
+  if (!opened || event.source !== opened || event.origin !== window.location.origin || event.data !== 'side-conversation-ready') return
+  if (opened.closed || popupTarget.value === opened.document.body) return
+  popupThemeObserver?.disconnect()
+  opened.document.body.replaceChildren()
+  const popupDocument = opened.document
+  popupDocument.title = t('Side conversation')
+  const viewport = popupDocument.querySelector<HTMLMetaElement>('meta[name="viewport"]') ?? popupDocument.createElement('meta')
+  viewport.name = 'viewport'
+  viewport.content = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')?.content
+    ?? 'width=device-width, initial-scale=1.0'
+  popupDocument.head.appendChild(viewport)
+  const base = popupDocument.createElement('base')
+  base.href = document.baseURI
+  popupDocument.head.appendChild(base)
+  for (const style of document.querySelectorAll('style, link[rel="stylesheet"]')) {
+    popupDocument.head.appendChild(style.cloneNode(true))
+  }
+  const syncTheme = (): void => {
+    popupDocument.documentElement.className = document.documentElement.className
+    popupDocument.documentElement.style.cssText = document.documentElement.style.cssText
+  }
+  syncTheme()
+  popupThemeObserver = new MutationObserver(syncTheme)
+  popupThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] })
+  opened.addEventListener('pagehide', () => {
+    if (popupWindow !== opened) return
+    popupThemeObserver?.disconnect()
+    popupTarget.value = null
+    window.setTimeout(() => {
+      if (popupWindow === opened && opened.closed) returnFromPopup()
+    }, 0)
   }, { once: true })
+  popupTarget.value = popupDocument.body
 }
 const sideConversationWindow = ref<TerminalFloatingWindowRect>(initialSideConversationWindowRect(sideConversationViewportSize()))
 let sideConversationWindowGesture: SideConversationWindowGesture | null = null
@@ -353,6 +363,7 @@ const sideConversationWindowSizeText = computed(() => (
 
 onMounted(() => {
   resetSideConversationWindow()
+  window.addEventListener('message', onPopupReady)
   window.addEventListener('pagehide', closePopup)
   window.addEventListener('resize', onSideConversationViewportResize)
   window.visualViewport?.addEventListener('resize', onSideConversationViewportResize)
@@ -360,6 +371,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('message', onPopupReady)
   window.removeEventListener('pagehide', closePopup)
   closePopup()
   stopSideConversationWindowGesture()

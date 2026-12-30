@@ -61,6 +61,9 @@ describe('ThreadSideConversation wiring', () => {
     expect(source).toContain("viewport.name = 'viewport'")
     expect(source).toContain("'width=device-width, initial-scale=1.0'")
     expect(source).toContain('popupDocument.head.appendChild(viewport)')
+    expect(source).toContain("window.addEventListener('message', onPopupReady)")
+    expect(source).toContain('event.source !== opened')
+    expect(source).toContain('event.origin !== window.location.origin')
   })
 
   it('enables main composer capabilities by default and disables them explicitly in side chats', async () => {

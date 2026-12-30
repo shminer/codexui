@@ -114,6 +114,8 @@ The composer voice-input control is replaced by a temporary side-conversation bu
 
 ## Pop-out Window
 
+弹出后连续刷新两次，应重新挂载原对话、草稿和主题，消息不得重复。无主窗口时直接打开弹出页应看到返回主页面入口。关闭弹出页并回到原会话。
+
 | Step | Action | Expected result |
 | --- | --- | --- |
 | 1 | With a draft and queue present, click Open in new window in the header. | The same transcript, live turn, draft and queue move into a full-window view; no extra fork, resume, notification subscription, or storage write occurs. |
