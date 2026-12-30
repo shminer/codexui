@@ -45,6 +45,30 @@ describe('local filesystem HTTP routes', () => {
     base = `http://127.0.0.1:${address.port}`
   }
 
+  it.each([false, true])('opens Markdown in preview or source without bypassing editing=%s', async (editing) => {
+    await start(buildSafeSecurityPolicy({ ...loadSafeRuntimeConfig({}), allowedRoots: [root], fileEditingEnabled: editing }))
+    const content = '# 文档\n</script><script>alert(1)</script>\n'
+    for (const extension of ['MD', 'markdown']) {
+      const path = join(root, '文件 # %20.' + extension)
+      await writeFile(path, content)
+      for (const url of [open(path), edit(path)]) {
+        const response = await fetch(base + url)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        const html = await response.text()
+        expect(html).toContain('/assets/markdown.js')
+        expect(html).not.toContain('<script>alert')
+        const json = html.match(/id="markdown-data">([^<]+)<\/script>/u)?.[1] ?? ''
+        expect(JSON.parse(json)).toMatchObject({
+          readOnly: !editing, sourceMode: url === edit(path), content, cwd: root,
+          saveUrl: edit(path), rawUrl: browse(path), downloadUrl: toDownloadHref(path),
+        })
+      }
+      const result = await fetch(base + edit(path), { method: 'PUT', body: '## 已修改\n' })
+      expect(result.status).toBe(editing ? 200 : 403)
+      expect(await readFile(path, 'utf8')).toBe(editing ? '## 已修改\n' : content)
+    }
+  })
+
   it('round-trips directory navigation, literal percent names and editing', async () => {
     const folder = join(root, '\u6d4b\u8bd5 # %20')
     const file = join(folder, 'notes # %20.txt')

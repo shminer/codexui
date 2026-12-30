@@ -28,7 +28,7 @@ type LocalDirectoryListingOptions = {
 }
 
 const TEXT_EDITABLE_EXTENSIONS = new Set([
-  '.txt', '.md', '.json', '.js', '.ts', '.tsx', '.jsx', '.css', '.scss',
+  '.txt', '.md', '.markdown', '.json', '.js', '.ts', '.tsx', '.jsx', '.css', '.scss',
   '.html', '.htm', '.xml', '.yml', '.yaml', '.log', '.csv', '.env', '.py',
   '.sh', '.toml', '.ini', '.conf', '.sql', '.bat', '.cmd', '.ps1',
   '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.vue', '.rs', '.go',
@@ -56,6 +56,7 @@ function languageForPath(pathValue: string): string {
     case '.html':
     case '.htm': return 'html'
     case '.json': return 'json'
+    case '.markdown':
     case '.md': return 'markdown'
     case '.yaml':
     case '.yml': return 'yaml'
@@ -399,10 +400,33 @@ export async function createDirectoryListingHtml(localPath: string, options?: { 
 </html>`
 }
 
-export async function createTextEditorHtml(localPath: string, options: { readOnly?: boolean } = {}): Promise<string> {
+export async function createTextEditorHtml(localPath: string, options: {
+  readOnly?: boolean
+  sourceMode?: boolean
+  dev?: boolean
+} = {}): Promise<string> {
   const content = await readFile(localPath, 'utf8')
   const parentPath = dirname(localPath)
   const language = languageForPath(localPath)
+  if (language === 'markdown') {
+    const data = JSON.stringify({
+      content, path: localPath, cwd: parentPath,
+      readOnly: !!options.readOnly, sourceMode: !!options.sourceMode,
+      parentUrl: toBrowseHref(parentPath), rawUrl: toBrowseHref(localPath),
+      saveUrl: toEditHref(localPath), downloadUrl: toDownloadHref(localPath),
+    }).replace(/</gu, '\\u003c')
+    return `<!doctype html>
+<html lang="zh-CN"><head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>${escapeHtml(localPath)}</title>
+</head><body>
+  <div id="app">正在打开 Markdown… <a href="${escapeHtml(toBrowseHref(localPath))}">查看原文件</a></div>
+  <script type="application/json" id="markdown-data">${data}</script>
+  <script type="module" src="${options.dev ? '/src/markdown/entry.ts' : '/assets/markdown.js'}"></script>
+</body></html>`
+  }
   const safeContentLiteral = escapeForInlineScriptString(content)
   return `<!doctype html>
 <html lang="en">

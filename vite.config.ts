@@ -93,6 +93,14 @@ function resolveViteRollbackDebugFallback(): string {
 const viteRollbackDebugFallback = resolveViteRollbackDebugFallback();
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", markdown: "src/markdown/entry.ts" },
+      output: {
+        entryFileNames: chunk => chunk.name === "markdown" ? "assets/markdown.js" : "assets/[name]-[hash].js",
+      },
+    },
+  },
   esbuild: {
     minifyIdentifiers: false,
   },
@@ -296,7 +304,7 @@ export default defineConfig({
                 }
                 res.statusCode = 200;
                 res.setHeader("Content-Type", "text/html; charset=utf-8");
-                res.end(await createTextEditorHtml(localPath));
+                res.end(await createTextEditorHtml(localPath, { dev: true }));
                 return;
               }
               res.statusCode = 302;
@@ -346,7 +354,13 @@ export default defineConfig({
               res.end(JSON.stringify({ error: "Expected file path." }));
               return;
             }
-            const html = await createTextEditorHtml(localPath);
+            if (fileStat.size > 10 * 1024 * 1024) {
+              res.statusCode = 413;
+              res.end("File exceeds the 10 MB editor limit.");
+              return;
+            }
+            const html = await createTextEditorHtml(localPath, { dev: true, sourceMode: true });
+            res.setHeader("Cache-Control", "private, no-store");
             res.statusCode = 200;
             res.setHeader("Content-Type", "text/html; charset=utf-8");
             res.end(html);
@@ -374,8 +388,19 @@ export default defineConfig({
             return;
           }
           const chunks: Buffer[] = [];
-          req.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          let bytes = 0;
+          req.on("data", (chunk: Buffer) => {
+            if (res.writableEnded) return;
+            bytes += chunk.length;
+            if (bytes > 10 * 1024 * 1024) {
+              res.statusCode = 413;
+              res.end("File exceeds the 10 MB editor limit.");
+              return;
+            }
+            chunks.push(chunk);
+          });
           req.on("end", async () => {
+            if (res.writableEnded) return;
             try {
               await writeFile(localPath, Buffer.concat(chunks).toString("utf8"), "utf8");
               res.statusCode = 200;

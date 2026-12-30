@@ -244,7 +244,8 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
         res.status(415).json({ error: 'Only text-like files are editable.' })
         return
       }
-      const html = await createTextEditorHtml(localPath, { readOnly: !securityPolicy.fileEditingEnabled })
+      const html = await createTextEditorHtml(localPath, { readOnly: !securityPolicy.fileEditingEnabled, sourceMode: true })
+      res.setHeader('Cache-Control', 'private, no-store')
       res.status(200).type('text/html; charset=utf-8').send(html)
     } catch {
       res.status(404).json({ error: 'File not found.' })
