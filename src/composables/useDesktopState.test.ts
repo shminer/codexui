@@ -5480,6 +5480,41 @@ describe('side memory event races', () => {
     expect(state.sideConversationMessages.value).toEqual([])
   })
 
+  it('keeps side messages without a duplicate RPC error when the temporary thread has expired', async () => {
+    const { state } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    gatewayMocks.getLatestThreadMessages.mockResolvedValueOnce(sidePage([sideRow('C', 2)], false))
+    await state.loadLatestMessages('side-thread-default')
+    const saved = state.sideConversationMessages.value
+    gatewayMocks.getLatestThreadMessages.mockRejectedValueOnce(new CodexApiError('expired', { code: 'http_error', status: 410 }))
+    gatewayMocks.getThreadSummary.mockRejectedValueOnce(new Error('RPC thread/read: thread not found'))
+    await state.loadLatestMessages('side-thread-default')
+    expect(state.sideContextExpired.value).toBe(true)
+    expect(state.sideConversationMessages.value).toEqual(saved)
+    expect(state.sideConversationLiveOverlay.value?.errorText).toBeFalsy()
+    expect(state.sideConversationHistoryError.value).toBe('')
+    expect(state.sideConversationError.value).toBe('')
+    gatewayMocks.getThreadSummary.mockClear()
+    gatewayMocks.getLatestThreadMessages.mockClear()
+    await state.loadMessages('side-thread-default', { force: true })
+    await state.loadLatestMessages('side-thread-default')
+    expect(gatewayMocks.getThreadSummary).not.toHaveBeenCalled()
+    expect(gatewayMocks.getLatestThreadMessages).not.toHaveBeenCalled()
+  })
+
+  it('keeps side metadata failures retryable without reporting a failed turn', async () => {
+    const { state } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    gatewayMocks.getThreadSummary.mockRejectedValueOnce(new Error('RPC thread/read: timeout'))
+    await expect(state.loadMessages('side-thread-default', { force: true })).rejects.toThrow('timeout')
+    expect(state.sideContextExpired.value).toBe(false)
+    expect(state.sideConversationLiveOverlay.value?.errorText).toBeFalsy()
+    expect(state.sideConversationHistoryError.value).toContain('timeout')
+    gatewayMocks.getLatestThreadMessages.mockResolvedValueOnce(sidePage([sideRow('C', 2)], false))
+    await state.loadLatestMessages('side-thread-default')
+    expect(state.sideConversationHistoryError.value).toBe('')
+  })
+
   it('restores latest side history on stale anchors without reactivating an idle turn', async () => {
     const { state } = await setupTurnLifecycleNotificationState('thread-1')
     await state.openSideConversation('thread-1')

@@ -6338,7 +6338,7 @@ export function useDesktopState() {
   }
 
   async function loadMessages(threadId: string, options: { silent?: boolean; force?: boolean } = {}, allowFollowUp = true) {
-    if (!threadId) {
+    if (!threadId || (threadId === sideConversationThreadId.value && sideContextExpired.value)) {
       return
     }
     const force = options.force === true || pendingSubagentParentRefresh.has(threadId)
@@ -6620,11 +6620,18 @@ export function useDesktopState() {
         if (snapshotLifecycleRevision !== (threadLifecycleRevisionByThreadId.get(threadId) ?? 0)
           || snapshotActiveTurnId !== (activeTurnIdByThreadId.value[threadId] ?? '')) return
         const message = unknownError instanceof Error ? unknownError.message : 'Unknown application error'
-        if (isKnownSideConversationThread(threadId) && (/thread.*not found|no rollout found|thread.*not loaded/i.test(message)
-          || (unknownError instanceof CodexApiError && unknownError.status === 404))) {
-          setThreadInProgress(threadId, false)
-          sideContextExpired.value = true
-          sideConversationHistoryError.value = ''
+        if (threadId === sideConversationThreadId.value) {
+          // A failed metadata read is a recovery status, not a failed assistant turn.
+          clearTransientTurnErrorForThread(threadId)
+          if (/thread.*not found|no rollout found|thread.*not loaded|thread.*does not exist/i.test(message)
+            || (unknownError instanceof CodexApiError && (unknownError.status === 404 || unknownError.status === 410))) {
+            setThreadInProgress(threadId, false)
+            sideContextExpired.value = true
+            sideConversationHistoryError.value = ''
+            return
+          }
+          sideConversationHistoryError.value = message
+          throw unknownError
         }
         setTurnErrorForThread(threadId, message, { transient: true })
         lastMessageLoadFailureAtByThreadId.set(threadId, Date.now())
@@ -6698,7 +6705,7 @@ export function useDesktopState() {
 
   function loadSideConversationWindow(direction: 'older' | 'newer' | 'latest'): Promise<void> {
     const threadId = sideConversationThreadId.value
-    if (!threadId) return Promise.resolve()
+    if (!threadId || sideContextExpired.value) return Promise.resolve()
     if (direction !== 'latest' && historyCapacityByThreadId.value[threadId]) return Promise.resolve()
     const existing = latestWindowPromiseByThreadId.get(threadId)
     if (existing) {
@@ -6803,8 +6810,12 @@ export function useDesktopState() {
           hasMoreOlderMessagesByThreadId.value = { ...hasMoreOlderMessagesByThreadId.value, [threadId]: false }
           hasMoreNewerMessagesByThreadId.value = { ...hasMoreNewerMessagesByThreadId.value, [threadId]: false }
           if (latest) {
-            await loadMessages(threadId, { silent: true, force: true }, false).catch(() => undefined)
+            const recovered = await loadMessages(threadId, { silent: true, force: true }, false).then(() => true, () => false)
             if (!current() || sideContextExpired.value) return
+            if (recovered && (isSideConversationOpening.value || (sideConversationHistoryError.value && !historyWindowThreadIds.has(threadId)))) {
+              sideConversationHistoryError.value = ''
+              return
+            }
           }
         }
         sideConversationHistoryError.value = cause instanceof Error ? cause.message : 'Failed to load temporary conversation history'

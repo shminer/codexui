@@ -46,7 +46,7 @@
         </header>
 
         <div class="side-conversation-body">
-          <p v-if="historyTruncated && !contextExpired" class="side-conversation-history-status" role="status">{{ t('The server only retains recent messages. Local history is unaffected.') }}</p>
+          <p v-if="historyTruncated && !contextExpired && !historyUnavailable" class="side-conversation-history-status" role="status">{{ t('The server only retains recent messages. Local history is unaffected.') }}</p>
           <p v-if="isOpening" class="side-conversation-status">{{ t('Opening side conversation...') }}</p>
           <ThreadConversation
             v-else-if="visible"
@@ -79,9 +79,13 @@
           />
         </div>
 
-        <p v-if="contextExpired" class="side-conversation-error" role="status">
+        <p v-if="contextExpired" class="side-conversation-history-status" role="status">
           {{ t('History restored. The previous context has expired.') }}
           <button type="button" class="underline" @click="emit('restart')">{{ t('Start new context') }}</button>
+        </p>
+        <p v-else-if="historyUnavailable && !error" class="side-conversation-history-status" role="status">
+          {{ t('Side conversation history could not be synced.') }}
+          <button type="button" class="underline" :disabled="isOpening || loadingNewer" @click="loadLatestMessages(threadId).catch(() => undefined)">{{ t('Retry') }}</button>
         </p>
         <p v-if="error" class="side-conversation-error" role="alert">{{ error }}</p>
 
@@ -200,6 +204,7 @@ type SideConversationWindowGesture = {
 const props = defineProps<{
   initialDraft?: ComposerDraftPayload
   contextExpired?: boolean
+  historyUnavailable?: boolean
   threadId: string
   chatWidth: number
   historyTruncated: boolean

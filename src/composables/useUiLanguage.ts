@@ -234,6 +234,7 @@ const zhCN: Record<string, string> = {
   'Open in new window': '弹出到新窗口',
   'Clear side conversation': '清空侧窗对话',
   'History restored. The previous context has expired.': '历史记录已恢复，原侧窗上下文已失效。',
+  'Side conversation history could not be synced.': '侧窗记录暂时无法同步。',
   'Start new context': '开始新上下文',
   'Resize side conversation': '调整侧窗聊天大小',
   'Side conversation is open': '侧窗聊天已打开',
