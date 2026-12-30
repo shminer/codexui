@@ -3,6 +3,9 @@ import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { encodeLocalPathForUrl } from '../pathUtils.js'
 
+export const EDITOR_MAX_BYTES = 10 * 1024 * 1024
+export const EDITOR_SIZE_ERROR = `File exceeds the ${EDITOR_MAX_BYTES / 1024 / 1024} MB editor limit.`
+
 type DirectoryItem = {
   name: string
   path: string

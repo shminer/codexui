@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import vue from "@vitejs/plugin-vue";
 import { createCodexBridgeMiddleware } from "./src/server/codexAppServerBridge";
 import { sendFileDownload } from "./src/server/fileDownload";
-import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from "./src/server/localBrowseUi";
+import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, EDITOR_MAX_BYTES, EDITOR_SIZE_ERROR, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from "./src/server/localBrowseUi";
 import { encodeLocalPathForUrl } from "./src/pathUtils";
 import tailwindcss from "@tailwindcss/vite";
 import { spawnSync } from "node:child_process";
@@ -296,10 +296,10 @@ export default defineConfig({
             if (openingFile) {
               const preview = new Set([".html", ".htm", ".svg", ".pdf", ...Object.keys(IMAGE_CONTENT_TYPES)]);
               if (fileStat.isFile() && !preview.has(extname(localPath).toLowerCase()) && await isTextEditableFile(localPath)) {
-                if (fileStat.size > 10 * 1024 * 1024) {
+                if (fileStat.size > EDITOR_MAX_BYTES) {
                   res.statusCode = 413;
                   res.setHeader("Content-Type", "application/json");
-                  res.end(JSON.stringify({ error: "File exceeds the 10 MB editor limit." }));
+                  res.end(JSON.stringify({ error: EDITOR_SIZE_ERROR }));
                   return;
                 }
                 res.statusCode = 200;
@@ -354,9 +354,9 @@ export default defineConfig({
               res.end(JSON.stringify({ error: "Expected file path." }));
               return;
             }
-            if (fileStat.size > 10 * 1024 * 1024) {
+            if (fileStat.size > EDITOR_MAX_BYTES) {
               res.statusCode = 413;
-              res.end("File exceeds the 10 MB editor limit.");
+              res.end(EDITOR_SIZE_ERROR);
               return;
             }
             const html = await createTextEditorHtml(localPath, { dev: true, sourceMode: true });
@@ -392,9 +392,9 @@ export default defineConfig({
           req.on("data", (chunk: Buffer) => {
             if (res.writableEnded) return;
             bytes += chunk.length;
-            if (bytes > 10 * 1024 * 1024) {
+            if (bytes > EDITOR_MAX_BYTES) {
               res.statusCode = 413;
-              res.end("File exceeds the 10 MB editor limit.");
+              res.end(EDITOR_SIZE_ERROR);
               return;
             }
             chunks.push(chunk);

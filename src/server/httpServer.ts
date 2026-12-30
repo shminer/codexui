@@ -7,7 +7,7 @@ import express, { type Express } from 'express'
 import { createCodexBridgeMiddleware } from './codexAppServerBridge.js'
 import { createAuthSession } from './authMiddleware.js'
 import { sendFileDownload } from './fileDownload.js'
-import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from './localBrowseUi.js'
+import { createDirectoryListingHtml, createTextEditorHtml, decodeBrowsePath, EDITOR_MAX_BYTES, EDITOR_SIZE_ERROR, getLocalDirectoryListing, isTextEditableFile, normalizeLocalPath } from './localBrowseUi.js'
 import { encodeLocalPathForUrl } from '../pathUtils.js'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
@@ -172,8 +172,8 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
       const info = await stat(localPath)
       const preview = new Set(['.html', '.htm', '.svg', '.pdf', ...Object.keys(IMAGE_CONTENT_TYPES)])
       if (info.isFile() && !preview.has(extname(localPath).toLowerCase()) && await isTextEditableFile(localPath)) {
-        if (info.size > 10 * 1024 * 1024) {
-          res.status(413).json({ error: 'File exceeds the 10 MB editor limit.' })
+        if (info.size > EDITOR_MAX_BYTES) {
+          res.status(413).json({ error: EDITOR_SIZE_ERROR })
           return
         }
         res.setHeader('Cache-Control', 'private, no-store')
@@ -236,8 +236,8 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
         res.status(400).json({ error: 'Expected file path.' })
         return
       }
-      if (fileStat.size > 10 * 1024 * 1024) {
-        res.status(413).json({ error: 'File exceeds the 10 MB editor limit.' })
+      if (fileStat.size > EDITOR_MAX_BYTES) {
+        res.status(413).json({ error: EDITOR_SIZE_ERROR })
         return
       }
       if (!(await isTextEditableFile(localPath))) {
@@ -252,7 +252,7 @@ export function createServer(options: ServerOptions = {}): ServerInstance {
     }
   })
 
-  app.put('/codex-local-edit/*path', express.text({ type: '*/*', limit: '10mb' }), async (req, res) => {
+  app.put('/codex-local-edit/*path', express.text({ type: '*/*', limit: EDITOR_MAX_BYTES }), async (req, res) => {
     if (!securityPolicy.fileEditingEnabled) {
       res.status(403).json({ error: 'File editing is disabled by the active security policy.' })
       return
