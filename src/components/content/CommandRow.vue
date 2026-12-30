@@ -1,27 +1,23 @@
 <template>
   <div v-if="command" class="w-full min-w-0" :class="running ? 'cmd-status-running' : succeeded ? 'cmd-status-ok' : 'cmd-status-error'">
-    <button v-if="!running && !expanded" type="button" class="cmd-row flex items-center gap-2" aria-expanded="false" @click="emit('toggle')">
+    <button v-if="!expanded" type="button" class="cmd-row flex items-center gap-2" aria-expanded="false" @click="emit('toggle')">
       <span class="cmd-chevron text-[9px] text-zinc-400" aria-hidden="true">▶</span>
       <code class="cmd-label line-clamp-2 min-w-0 flex-1">{{ display.text }}</code>
       <span class="cmd-status">{{ status }}</span>
     </button>
-    <div v-else class="cmd-row" :class="{ 'rounded-b-none': expanded }">
+    <div v-else class="cmd-row rounded-b-none">
       <CopyableOutputBlock :copy-text="command.command" :label="t('Copy original command')">
-        <div class="flex min-h-8 items-center gap-3 pr-20">
+        <button type="button" class="flex min-h-8 w-full cursor-pointer flex-wrap items-center gap-x-2 pr-20" aria-expanded="true" @click="emit('toggle')">
+          <span class="cmd-chevron text-[9px] text-zinc-400" aria-hidden="true">▼</span>
+          {{ t('Collapse') }}
           <span class="cmd-status">{{ status }}</span>
-          <span>{{ display.shell }}</span>
-        </div>
+          <span v-if="display.shell">{{ display.shell }}</span>
+        </button>
         <code class="cmd-label my-1 block">{{ showOriginal ? command.command : display.text }}</code>
       </CopyableOutputBlock>
-      <div class="flex items-center justify-between gap-2">
-        <button type="button" class="min-h-8" :aria-expanded="expanded" @click="emit('toggle')">
-          <span class="cmd-chevron text-[9px] text-zinc-400" aria-hidden="true">{{ expanded ? '▼' : '▶' }}</span>
-          {{ expanded ? t('Collapse') : t('View output') }}
-        </button>
-        <button v-if="display.shell" type="button" class="min-h-8" :aria-pressed="showOriginal" @click="showOriginal = !showOriginal">
-          {{ showOriginal ? t('Hide shell prefix') : t('Original command') }}
-        </button>
-      </div>
+      <button v-if="display.shell" type="button" class="min-h-8" :aria-pressed="showOriginal" @click="showOriginal = !showOriginal">
+        {{ showOriginal ? t('Hide shell prefix') : t('Original command') }}
+      </button>
     </div>
     <div v-if="expanded" class="cmd-output-wrap cmd-output-visible overflow-hidden rounded-b-lg border border-t-0 border-zinc-200">
       <CommandOutput :thread-id="threadId" :message="message" :condensed="condensed" :recoverable-history="recoverableHistory" :history-source="historySource" />
