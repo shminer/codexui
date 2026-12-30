@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readMath } from '../../markdown/math'
+import { resourceUrl } from '../../markdown/resources'
 import { codeFormula, imageSource, parseMessageBlocks, resolveChatLink } from './messageMarkdown'
 
 describe('chat Markdown', () => {
@@ -25,6 +26,40 @@ describe('chat Markdown', () => {
       type: 'table',
       rows: [[{ tokens: [{ type: 'codespan', text: 'a|b' }] }, { tokens: [{ type: 'inlineMath', latex: '|x|' }] }]],
     })
+  })
+
+  it('keeps currency in separate cells and preserves backslashes inside math and code', () => {
+    const blocks = parseMessageBlocks([
+      '| A | B | C |',
+      '|---|---|---|',
+      '| $5 | $10 | one\\|two |',
+      '| $\\|x\\|$ | ``a`|b`` | `a\\|b` |',
+      '| \\$3 | \\(|v|\\) | `a|b` |',
+    ].join('\n'))
+    expect(blocks[0]).toMatchObject({
+      type: 'table',
+      rows: [
+        [{ text: '$5' }, { text: '$10' }, { text: 'one|two' }],
+        [
+          { tokens: [{ type: 'inlineMath', latex: '\\|x\\|' }] },
+          { tokens: [{ type: 'codespan', text: 'a`|b' }] },
+          { tokens: [{ type: 'codespan', text: 'a\\|b' }] },
+        ],
+        [{ text: '\\$3' }, { tokens: [{ type: 'inlineMath', latex: '|v|' }] }, { text: '`a|b`' }],
+      ],
+    })
+  })
+
+  it('distinguishes Markdown URL escaping from literal filenames in code spans', () => {
+    const spaces = '/codex-local-open?path=%2Fwork%2Fa%20b.md'
+    const literal = '/codex-local-open?path=%2Fwork%2Fa%2520b.md'
+    expect(resourceUrl('a%20b.md#L7', '/work')).toBe(spaces)
+    expect(resourceUrl('a%2520b.md', '/work')).toBe(literal)
+    expect(resourceUrl('file:///work/a%2520b.md', '/tmp')).toBe(literal)
+    expect(resolveChatLink('a%20b.md:12:4', '/work', false)).toMatchObject({ href: literal, label: 'a%20b.md:12' })
+    expect(resolveChatLink('a%20b.md:12', '/work')).toMatchObject({ href: spaces, label: 'a b.md:12' })
+    expect(imageSource('a%20b.png', '/work')).toBe('/codex-local-image?path=%2Fwork%2Fa%20b.png')
+    expect(resourceUrl('https://example.org/a%20b', '/work')).toBe('https://example.org/a%20b')
   })
 
   it('preserves links containing spaces and resolves relative images against the current project', () => {

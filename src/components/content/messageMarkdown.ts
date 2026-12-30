@@ -1,8 +1,7 @@
 import { Marked, type Token } from 'marked'
-import { parseFileReference, resolveRelativePath } from '../../fileReferences'
+import { resolveResource, resourceUrl } from '../../markdown/resources'
 import { readMarkdownLink, readTable } from '../../markdown/tokenizers'
-import { isAbsoluteLikePath } from '../../pathUtils'
-import { readMath } from '../../markdown/math'
+import { readInlineMath, readMath } from '../../markdown/math'
 
 const markdown = new Marked({
   gfm: true,
@@ -29,12 +28,10 @@ const markdown = new Marked({
       level: 'inline',
       start: (text) => text.search(/\$|\\(?:\(|\[)/u),
       tokenizer(source) {
-        if (!source.startsWith('$') && !source.startsWith('\\(') && !source.startsWith('\\[')) return
-        const display = source.startsWith('$$') || source.startsWith('\\[')
-        const math = readMath(source, display)
-        if (math) return { type: display ? 'displayMath' : 'inlineMath', ...math }
+        const math = readInlineMath(source)
+        if (math) return { type: math.display ? 'displayMath' : 'inlineMath', ...math }
         // Preserve unmatched backslash delimiters while the next chunk arrives.
-        if (display || source.startsWith('\\(')) return { type: 'literal', raw: source.split('\n', 1)[0] }
+        if (source.startsWith('$$') || source.startsWith('\\[') || source.startsWith('\\(')) return { type: 'literal', raw: source.split('\n', 1)[0] }
       },
     },
     {
@@ -65,21 +62,11 @@ export function resolveChatLink(target: string, cwd: string, explicit = true) {
     const href = base + '#/thread/' + thread[1]
     return { href, title: href, label: href }
   }
-  if (/^(?:https?:\/\/|mailto:)/iu.test(target)) return { href: target, title: target, label: target }
-  if (/^[a-z][\w+.-]*:/iu.test(target) && !/^(?:file:|[a-z]:[\\/])/iu.test(target)) return
-  const file = parseFileReference(target)
-  const path = file?.path || (explicit && !target.startsWith('#') ? target : '')
-  if (!path) return
-  const resolved = resolveRelativePath(path, cwd)
-  const href = isAbsoluteLikePath(resolved) ? '/codex-local-open?path=' + encodeURIComponent(resolved) : '#'
-  return { href, title: path, label: file?.line ? path + ':' + file.line : path }
+  return resolveResource(target, cwd, false, explicit)
 }
 
 export function imageSource(target: string, cwd: string): string {
-  if (/^(?:https?:\/\/|data:image\/|blob:|\/codex-local-image\?)/iu.test(target)) return target
-  if (/^[a-z][\w+.-]*:/iu.test(target) && !/^(?:file:|[a-z]:[\\/])/iu.test(target)) return ''
-  const path = resolveRelativePath(target, cwd)
-  return isAbsoluteLikePath(path) ? '/codex-local-image?path=' + encodeURIComponent(path) : ''
+  return resourceUrl(target, cwd, true) ?? ''
 }
 
 export function codeFormula(block: Token): boolean {

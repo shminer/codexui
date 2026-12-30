@@ -14,6 +14,13 @@ export function readMath(source: string, display: boolean): { raw: string; latex
       if (!latex) return
       return { raw: source.slice(0, i + close.length), latex }
     }
-    if (source[i] === '\\') i++
+    if (source[i] === '\\' && source[i + 1] !== '\n') i++
   }
+}
+
+export function readInlineMath(source: string) {
+  if (source[0] !== '$' && !source.startsWith('\\(') && !source.startsWith('\\[')) return
+  const display = source.startsWith('$$') || source.startsWith('\\[')
+  const match = readMath(source, display)
+  if (match) return { ...match, display }
 }
