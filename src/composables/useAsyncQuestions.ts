@@ -15,7 +15,7 @@ type AsyncRequest = {
 export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
   const pending = reactive(new Map<string, AsyncRequest[]>())
   let receivedSnapshot = false
-  const hidden = new Set<string>()
+  const hidden = new Map<string, Set<string>>()
   const key = (thread: string, turn: string, item: string) => JSON.stringify([thread, turn, item])
   const storageKey = (threadId: string) => `codex.session.async-questions.${threadId}`
 
@@ -34,6 +34,10 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
 
   function clear(threadId: string): void {
     if (pending.delete(threadId)) save(threadId)
+    for (const id of hidden.get(threadId) ?? []) {
+      try { window.sessionStorage.removeItem('codex.dismissed.' + id) } catch { /* tab storage disabled */ }
+    }
+    hidden.delete(threadId)
   }
 
   function restore(threadId: string, activeTurnId: string): void {
@@ -60,9 +64,12 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
   function enqueue(threadId: string, turnId: string, itemId: string, rows: unknown[], persist = true): void {
     if (!threadId || !turnId || !itemId || !rows.length) return
     const id = key(threadId, turnId, itemId)
-    if (hidden.has(id)) return
+    if (hidden.get(threadId)?.has(id)) return
     try {
-      if (window.sessionStorage.getItem('codex.dismissed.' + id)) return
+      if (window.sessionStorage.getItem('codex.dismissed.' + id)) {
+        rememberHidden(threadId, id)
+        return
+      }
     } catch { /* tab storage disabled */ }
     const queue = pending.get(threadId) ?? []
     if (queue.some(request => request.itemId === itemId)) return
@@ -85,12 +92,19 @@ export function useAsyncQuestions(isTemporary: (threadId: string) => boolean) {
     const queue = pending.get(request.threadId)
     if (queue?.[0] !== request) return
     const id = key(request.threadId, request.turnId, request.itemId)
-    hidden.add(id)
     try { window.sessionStorage.setItem('codex.dismissed.' + id, '1') } catch { /* tab storage disabled */ }
     resolve(request.threadId, request.turnId, request.itemId)
   }
 
+  function rememberHidden(threadId: string, id: string) {
+    const items = hidden.get(threadId) ?? new Set<string>()
+    items.add(id)
+    hidden.set(threadId, items)
+  }
+
   function resolve(threadId: string, turnId: string, itemId: string): void {
+    if (!threadId || !turnId || !itemId) return
+    rememberHidden(threadId, key(threadId, turnId, itemId))
     const queue = pending.get(threadId)
     const index = queue?.findIndex(q => q.turnId === turnId && q.itemId === itemId) ?? -1
     if (queue && index >= 0) {

@@ -6710,6 +6710,7 @@ export class AppServerProcess {
     this.capturedItemsByThreadId.delete(threadId)
     this.captureVerificationByThreadId.delete(threadId)
     this.activeTurnIds.delete(threadId)
+    this.asyncQuestions.clear(threadId)
     this.streamEvents.remove(threadId)
     for (const kind of ['snapshot', 'page', 'live']) this.threadCacheBudget.forget(`${kind}:${threadId}`)
     return Promise.all([...this.threadDeletionListeners].map((listener) => listener(threadId))).then(() => undefined)

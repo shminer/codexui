@@ -114,14 +114,14 @@ async function flushMicrotasks(): Promise<void> {
   }
 }
 
-async function setupTurnLifecycleNotificationState(selectedThreadId: string, additionalThreads: ReturnType<typeof thread>[] = []) {
+async function setupTurnLifecycleNotificationState(selectedThreadId: string, additionalThreads: ReturnType<typeof thread>[] = [], pending: unknown[] = []) {
   installTestWindow()
   let notificationHandler: ((notification: { method: string; params?: unknown }) => void) | undefined
   gatewayMocks.subscribeCodexNotifications.mockImplementation((handler) => {
     notificationHandler = handler as typeof notificationHandler
     return vi.fn()
   })
-  gatewayMocks.getPendingServerRequests.mockResolvedValue([])
+  gatewayMocks.getPendingServerRequests.mockResolvedValue(pending)
   gatewayMocks.getThreadGroupsPage.mockResolvedValue({
     groups: [{ projectName: 'Project', threads: [thread('thread-1', '/tmp/project'), ...additionalThreads] }],
     nextCursor: null,
@@ -205,6 +205,20 @@ afterEach(() => {
 })
 
 describe('agent questions', () => {
+  it('keeps an answer from another page resolved when the item is replayed', async () => {
+    const threadId = 'thread-1'
+    const { state, emit } = await setupTurnLifecycleNotificationState(threadId)
+    emit({ method: 'turn/started', params: { threadId, turn: { id: 'active' } } })
+    const item = { type: 'agentMessage', id: 'ask', questions: [{ title: 'Color?' }] }
+    const params = { threadId, turnId: 'active', item }
+    emit({ method: 'item/completed', params })
+    expect(state.selectedAsyncQuestion.value?.itemId).toBe('ask')
+    emit({ method: 'async/question/resolved', params: { threadId, turnId: 'active', itemId: 'ask' } })
+    emit({ method: 'item/completed', params })
+    expect(state.selectedAsyncQuestion.value).toBeUndefined()
+    expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
+  })
+
   it.each([false, true])('answers live async questions once in their original turn (side=%s)', async (side) => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     if (side) await state.openSideConversation('thread-1')
@@ -251,10 +265,9 @@ describe('agent questions', () => {
   it.each(['known', 'loading', 'retry'])('keeps saved questions ahead of live arrivals during reload (%s)', async phase => {
     const threadId = 'thread-1'
     const turnId = 'active'
-    const { state, emit } = await setupTurnLifecycleNotificationState(threadId)
-    window.sessionStorage.setItem(`codex.session.async-questions.${threadId}`, JSON.stringify([
-      { turnId, itemId: 'first', questions: [{ title: 'First?' }] },
-    ]))
+    const { state, emit } = await setupTurnLifecycleNotificationState(threadId, [], [
+      { method: 'async/question', params: { threadId, turnId, itemId: 'first', questions: [{ title: 'First?' }] } },
+    ])
     if (phase === 'known') emit({ method: 'turn/started', params: { threadId, turn: { id: turnId } } })
     if (phase === 'retry') gatewayMocks.getThreadDetail.mockRejectedValueOnce(new Error('Offline'))
     gatewayMocks.getThreadDetail.mockResolvedValue({
