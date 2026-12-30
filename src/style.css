@@ -375,8 +375,35 @@
   @apply text-zinc-300;
 }
 
+/* Only the inline phone composer spans the page gutters. */
+.composer-with-queue > .thread-composer:has(> .thread-composer-shell--compact) {
+  @apply -mx-2 w-auto max-w-none sm:-mx-6;
+}
+
+.composer-with-queue > .thread-composer > .thread-composer-shell--compact {
+  @apply rounded-none border-x-0 border-b-0 border-zinc-200 pt-1 pb-0 shadow-none;
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+.composer-with-queue .thread-composer:has(> .thread-composer-shell--compact) .queued-messages {
+  @apply max-w-none;
+}
+
+.composer-with-queue .thread-composer:has(> .thread-composer-shell--compact) .queued-messages-inner {
+  @apply rounded-none border-x-0;
+}
+
 :root.dark .thread-composer-shell {
   @apply border-zinc-700 bg-zinc-800;
+}
+
+:root.dark .composer-with-queue .thread-composer-shell--compact {
+  @apply bg-zinc-950;
+}
+
+:root.dark .composer-with-queue .thread-composer-shell--compact .thread-composer-input-wrap {
+  @apply bg-zinc-800;
 }
 
 :root.dark .thread-user-input {

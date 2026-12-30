@@ -20,6 +20,7 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 8. Switch to dark theme and repeat steps 1 through 7.
 9. 在 320px 和 375px 宽度下打开手机键盘，选择长模型名、Extra high 和一个长名称技能。点击组合按钮，分别操作模型、思考强度和技能，再点击菜单外部。
 10. 输入多行草稿，切换全屏再退出。保留草稿和技能，切换到 768px 以上桌面宽度。分别使用组合菜单和输入框中的 `/` 选择同一技能，切换回手机宽度。
+11. 在 360px 和 700px 宽度下分别打开新对话和已有对话，检查浅色、深色及有排队消息时的底栏，再打开侧窗和全屏编辑。
 
 #### Expected Results
 - The message textarea remains editable while the assistant is responding.
@@ -29,6 +30,7 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 - Light-theme and dark-theme controls remain readable and do not overlap.
 - 手机普通模式上方为模型、思考强度组合按钮和侧窗，下方为加号、输入框和发送或停止按钮。多行输入时左右按钮保持底部对齐。键盘弹出时技能搜索框可见，长候选列表可滚动。
 - 桌面保留上方输入和底部工具栏，组合菜单与手机一致。切换布局和全屏时草稿、技能与参数不丢失，技能不重复添加，所有按钮均在边框内。
+- 手机主对话底栏和队列铺满左右两侧，只有顶部细分隔线，无外框、阴影或横向滚动。两侧按钮保留安全间距，侧窗和全屏编辑仍使用原有边距。
 
 #### Rollback/Cleanup
 - Remove any disposable queued messages or test skill selections from the thread.
