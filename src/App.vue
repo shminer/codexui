@@ -1580,6 +1580,7 @@ const {
   reorderProject,
   pinProjectToTop,
   startPolling,
+  recoverVisibleThreads,
   stopPolling,
   primeSelectedThread,
 } = useDesktopState()
@@ -3558,7 +3559,6 @@ function onSettingsAreaClick(event: MouseEvent): void {
 
 function onDocumentVisibilityChange(): void {
   if (typeof document === 'undefined') return
-  if (!isMobile.value) return
 
   if (document.visibilityState === 'hidden') {
     mobileHiddenAtMs.value = Date.now()
@@ -3571,6 +3571,8 @@ function onDocumentVisibilityChange(): void {
 
 function onWindowPageShow(event: PageTransitionEvent): void {
   if (!event.persisted) return
+  mobileHiddenAtMs.value = 0
+  mobileResumeReloadTriggered.value = false
   maybeSyncAfterMobileResume()
 }
 
@@ -3584,7 +3586,6 @@ function onWindowFocus(): void {
 
 function maybeSyncAfterMobileResume(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return
-  if (!isMobile.value) return
   if (document.visibilityState !== 'visible') return
   if (mobileResumeReloadTriggered.value) return
   if (mobileHiddenAtMs.value === null) return
@@ -3602,10 +3603,7 @@ async function syncAfterMobileResume(): Promise<void> {
   mobileResumeSyncInProgress.value = true
 
   try {
-    await refreshAll({
-      includeSelectedThreadMessages: true,
-      awaitAncillaryRefreshes: true,
-    })
+    await recoverVisibleThreads()
     await syncThreadSelectionWithRoute()
   } finally {
     mobileResumeSyncInProgress.value = false

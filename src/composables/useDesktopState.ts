@@ -8500,12 +8500,25 @@ export function useDesktopState() {
   async function recoverBridgeState(
     epoch: number,
     sideThreadId = sideConversationThreadId.value,
+    resumed = false,
   ): Promise<void> {
+    flushPendingContentDeltas()
     await loadPendingServerRequestsFromBridge(epoch)
     if (epoch !== pollingEpoch) return
     loadedThreadGoalIds.clear()
     void loadThreadGoal(selectedThreadId.value, { force: true })
-    pendingThreadsRefresh = !hasLoadedThreads.value
+    pendingThreadsRefresh ||= !hasLoadedThreads.value || resumed
+    if (resumed) {
+      const id = selectedThreadId.value
+      if (id && !historyWindowThreadIds.has(id)) {
+        loadedVersionByThreadId.value = omitKey(loadedVersionByThreadId.value, id)
+        lastMessageLoadAtByThreadId.delete(id)
+        pendingThreadMessageRefresh.add(id)
+      }
+      if (sideThreadId && isSideConversationVisible.value && !historyWindowThreadIds.has(sideThreadId)) {
+        void loadSideConversationWindow('latest').catch(() => undefined)
+      }
+    }
     if (
       selectedThreadId.value &&
       loadedMessagesByThreadId.value[selectedThreadId.value] !== true
@@ -8528,11 +8541,13 @@ export function useDesktopState() {
       if (epoch === pollingEpoch) canRollbackThread.value = supported
     }).catch(() => {})
     void loadPendingServerRequestsFromBridge(epoch)
+    let connected = false
     stopNotificationStream = subscribeCodexNotifications((notification) => {
       if (epoch !== pollingEpoch) return
       if (notification.method === 'ready') {
         clearAllTransientTurnErrors()
-        void recoverBridgeState(epoch)
+        void recoverBridgeState(epoch, sideConversationThreadId.value, connected)
+        connected = true
         return
       }
       applyRealtimeUpdates(notification)
@@ -8922,6 +8937,7 @@ export function useDesktopState() {
     reorderProject,
     pinProjectToTop,
     startPolling,
+    recoverVisibleThreads: () => recoverBridgeState(pollingEpoch, sideConversationThreadId.value, true),
     stopPolling,
     primeSelectedThread,
   }
