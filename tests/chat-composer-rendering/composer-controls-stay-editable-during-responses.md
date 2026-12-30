@@ -12,7 +12,7 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 #### Steps
 1. In light theme, send a message that starts an assistant response.
 2. While the response is still streaming, type a follow-up draft in the composer.
-3. 单击模型名，搜索并切换模型。再打开模型列表，直接点思考强度，按 Escape 关闭。
+3. 先收起手机键盘，点击模型名并直接选择模型。再次打开列表，手动点击搜索框，搜索并切换模型。再打开模型列表，直接点思考强度，按 Escape 关闭。
 4. 输入 `/` 和同名关键词，用上下键、Enter 和 Tab 分别选中技能和提示词。
 5. 单击思考强度，选择当前模型支持的另一档。
 6. Open the attachment menu and toggle plan mode.
@@ -29,6 +29,7 @@ Model, skill, thinking, and plan controls remain usable while a thread turn is i
 - Selected controls update the composer state for the next submitted or queued message.
 - Stop remains available while no draft content is present, and the submit button switches to the configured steer/queue behavior when draft content exists.
 - Light-theme and dark-theme controls remain readable and do not overlap.
+- 每次打开模型列表时，搜索框都不会自动获得焦点，手机键盘保持收起。手动点击搜索框后键盘弹出，输入关键词可筛选模型。
 - 点击模型名或思考强度直接打开对应列表，同一时间只显示一个。选择、点击外部或按 Escape 后关闭。Fast 闪电随开关显示，长模型名省略，思考强度与右侧操作完整可见。
 - 桌面与手机交互一致。切换布局和全屏时草稿、技能与参数不丢失。同名候选标明类型，技能排在前面且不重复添加，长列表可滚动。
 - 选择或新建提示词只替换光标处的斜杠和关键词，保留前后文字，光标位于插入文本末尾。仅提示词可删除，取消删除不改变列表，确认后该项消失，草稿不变。文件引用仍正常。

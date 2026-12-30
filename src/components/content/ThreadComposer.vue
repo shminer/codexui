@@ -444,6 +444,7 @@
             open-direction="up"
             :disabled="isComposerConfigDisabled"
             enable-search
+            disable-search-autofocus
             :search-placeholder="t('Search models...')"
             :create-label="addModel ? t('Add model') : undefined"
             :duplicate-label="t('Model already exists')"

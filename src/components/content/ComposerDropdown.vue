@@ -107,6 +107,7 @@ const props = defineProps<{
   openDirection?: 'up' | 'down'
   menuAlign?: 'start' | 'end'
   enableSearch?: boolean
+  disableSearchAutofocus?: boolean
   searchPlaceholder?: string
   emptyLabel?: string
   createLabel?: string
@@ -281,7 +282,7 @@ watch(isOpen, (open) => {
   nextTick(() => {
     updateMenuPosition()
     ;(props.ownerDocument?.defaultView ?? window).requestAnimationFrame(updateMenuPosition)
-    if (enableSearch.value) searchInputRef.value?.focus()
+    if (enableSearch.value && !props.disableSearchAutofocus) searchInputRef.value?.focus()
   })
 })
 
