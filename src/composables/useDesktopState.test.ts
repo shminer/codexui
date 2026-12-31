@@ -727,6 +727,26 @@ describe('recent thread preview', () => {
 })
 
 describe('turn token throughput', () => {
+  it('samples unreported text between usage updates without counting it twice', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const params = { threadId: 'thread-1', turnId: 'turn-1' }
+    const text = (delta: string) => emit({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'reply', delta } })
+    emit({ method: 'turn/started', params: { ...params, turn: { id: 'turn-1' } } })
+    text('abcd')
+    const live = state.selectedTurnThroughput.value
+    expect(live).toMatchObject({ startedAtMs: expect.any(Number), estimatedTokens: 1, outputTokens: null })
+    text('中文')
+    expect(live?.estimatedTokens).toBe(3)
+    emit(tokenUsageNotification('thread-1', 'turn-1', 10, 10))
+    expect(state.selectedTurnThroughput.value).toMatchObject({ estimatedTokens: 0, outputTokens: 10 })
+    text('more')
+    emit(tokenUsageNotification('thread-1', 'turn-1', 10, 10))
+    expect(state.selectedTurnThroughput.value).toMatchObject({ estimatedTokens: 1, outputTokens: 10 })
+    emit(tokenUsageNotification('thread-1', 'turn-1', 12, 2))
+    emit({ method: 'turn/completed', params: { ...params, durationMs: 3000, turn: { id: 'turn-1', status: 'completed' } } })
+    expect(state.selectedTurnThroughput.value).toMatchObject({ estimatedTokens: 0, outputTokens: 12, durationMs: 3000 })
+  })
+
   it('keeps the first text wait independent of later deltas and full-turn timing', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     let now = 1_000

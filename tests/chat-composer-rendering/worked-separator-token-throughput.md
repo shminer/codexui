@@ -25,8 +25,7 @@
 - Repeated usage notifications do not double-count tokens, and thread or turn changes do not leak prior values.
 - 中途恢复的轮次不展示漏采的首字或平均 TPS。
 - A late notification from the directly preceding turn can advance the next turn's baseline but cannot add tokens to that turn.
-- Any same-turn cumulative counter regression removes output-token and TPS text for that turn.
-- Missing, zero, or regressed usage and zero-duration turns retain `Worked for <duration>` and show no misleading token or TPS text.
+- 累计值回退、缺失或为零时，若本轮从开始就观测到正文，只显示带 ≈ 的估算平均值。无正文且无可信用量或耗时为零时不显示 TPS，耗时分隔线照常显示。
 - The timestamp and statistics remain readable without clipping, overlap, or horizontal overflow in both themes and all tested viewports.
 - After reload, each completed turn retains its own `Worked for` duration; the composer shows the latest turn's token/TPS statistics. Records are local to this browser and limited to the latest 100 completed turns per thread.
 

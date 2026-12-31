@@ -1103,6 +1103,8 @@ type TurnTokenThroughputState = {
   baselineOutputTokens: number | null
   lastTotal: number | null
   outputTokens: number | null
+  textBytes: number
+  reportedTextBytes: number
   firstTextMs: number | null
   recovered: boolean
   invalid: boolean
@@ -2104,6 +2106,7 @@ export function useDesktopState() {
   let shouldAutoScrollOnNextAgentEvent = false
   const pendingTurnStartsById = new Map<string, TurnStartedInfo>()
   const turnTokenThroughputByThreadId = new Map<string, TurnTokenThroughputState>()
+  const textEncoder = new TextEncoder()
   const turnTokenThroughputRevision = ref(0)
   const threadGoalRequestByThreadId = new Map<string, Promise<void>>()
   const threadGoalRevisionByThreadId = new Map<string, number>()
@@ -2263,6 +2266,8 @@ export function useDesktopState() {
       baselineOutputTokens: recovered ? null : existing?.lastTotal ?? null,
       lastTotal: null,
       outputTokens: null,
+      textBytes: 0,
+      reportedTextBytes: 0,
       firstTextMs: null,
       recovered,
       invalid: recovered,
@@ -2272,7 +2277,9 @@ export function useDesktopState() {
 
   function observeTurnTextDelta(threadId: string, turnId: string, delta: string): void {
     const tracker = turnTokenThroughputByThreadId.get(threadId)
-    if (!tracker || tracker.turnId !== turnId || tracker.recovered || tracker.firstTextMs !== null || !delta.trim()) return
+    if (!tracker || tracker.turnId !== turnId || tracker.recovered) return
+    tracker.textBytes += textEncoder.encode(delta).length
+    if (tracker.firstTextMs !== null || !delta.trim()) return
     const start = pendingTurnStartsById.get(turnId)
     if (!start) return
     tracker.firstTextMs = Math.max(0, Date.now() - start.startedAtMs)
@@ -2527,11 +2534,19 @@ export function useDesktopState() {
     const threadId = selectedThreadId.value
     if (!threadId) return null
     const turnId = activeTurnIdByThreadId.value[threadId]
+    const tracker = turnTokenThroughputByThreadId.get(threadId)
     if (turnId) {
-      const tracker = turnTokenThroughputByThreadId.get(threadId)
-      return tracker?.turnId === turnId
-        ? { outputTokens: tracker.outputTokens, firstTextMs: tracker.firstTextMs, durationMs: null }
-        : null
+      if (tracker?.turnId !== turnId) return null
+      return {
+        outputTokens: tracker.outputTokens,
+        firstTextMs: tracker.firstTextMs,
+        durationMs: null,
+        startedAtMs: pendingTurnStartsById.get(turnId)?.startedAtMs,
+        // Sample on the composer's clock without invalidating the app on every delta.
+        get estimatedTokens() {
+          return tracker.firstTextMs === null ? 0 : Math.ceil((tracker.textBytes - tracker.reportedTextBytes) / 4)
+        },
+      }
     }
     const summary = turnSummaryByThreadId.value[threadId]
       ?? savedTurnSummariesByThreadId.value[threadId]?.at(-1)
@@ -2539,6 +2554,8 @@ export function useDesktopState() {
       outputTokens: summary.outputTokens ?? null,
       firstTextMs: summary.firstTextMs ?? null,
       durationMs: summary.durationMs,
+      estimatedTokens: !summary.outputTokens && summary.firstTextMs !== undefined && tracker?.turnId === summary.turnId
+        ? Math.ceil(tracker.textBytes / 4) : 0,
     } : null
   })
   function getMessagesForThread(threadId: string): UiMessage[] {
@@ -2926,6 +2943,8 @@ export function useDesktopState() {
     }
     const delta = tracker.baselineOutputTokens === null ? null : total - tracker.baselineOutputTokens
     if (delta === null || !Number.isSafeInteger(delta) || delta < 0) tracker.invalid = true
+    if (tracker.invalid) tracker.reportedTextBytes = 0
+    else if (delta !== tracker.outputTokens && delta) tracker.reportedTextBytes = tracker.textBytes
     tracker.outputTokens = tracker.invalid ? null : delta
     turnTokenThroughputRevision.value += 1
 

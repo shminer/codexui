@@ -1,13 +1,13 @@
 <template>
   <form class="thread-composer" @submit.prevent="onSubmit(isTurnInProgress ? activeInProgressMode : 'steer')">
     <div v-if="turnThroughputText" class="thread-composer-status-row">
-      <div class="thread-composer-metrics" role="status">
-        <button type="button" class="thread-composer-throughput" :aria-label="`${turnThroughputText}. ${t('First text is measured in this browser. Average TPS includes tools and waiting.')}`">
+      <div class="thread-composer-metrics">
+        <button type="button" class="thread-composer-throughput" :aria-label="`${turnThroughputText}. ${throughputHint}`">
           {{ turnThroughputText }}
         </button>
         <div class="thread-composer-throughput-details">
           {{ turnThroughputText }}<br>
-          {{ t('First text is measured in this browser. Average TPS includes tools and waiting.') }}
+          {{ throughputHint }}
         </div>
       </div>
     </div>
@@ -609,6 +609,8 @@ const props = withDefaults(defineProps<{
   threadTokenUsage?: UiThreadTokenUsage | null
   turnThroughput?: {
     outputTokens: number | null
+    estimatedTokens: number
+    startedAtMs?: number
     firstTextMs: number | null
     durationMs: number | null
   } | null
@@ -922,16 +924,20 @@ const cumulativeThreadTokenTitle = computed(() => {
     ? `${totalTokens.toLocaleString()} ${t('tokens')}`
     : t('Waiting for Codex thread/tokenUsage/updated events for this thread.')
 })
+const throughputHint = computed(() => t('First text is measured in this browser. Average TPS includes tools and waiting. ≈ includes an estimate from streamed text.'))
 const turnThroughputText = computed(() => {
   if (!props.turnThroughput) return ''
-  const { firstTextMs, outputTokens, durationMs } = props.turnThroughput
+  const { firstTextMs, startedAtMs, estimatedTokens } = props.turnThroughput
+  const outputTokens = (props.turnThroughput.outputTokens ?? 0) + estimatedTokens
+  const durationMs = props.turnThroughput.durationMs ?? (startedAtMs === undefined
+    ? 0 : Math.max(goalClockMs.value - startedAtMs, firstTextMs ?? 0))
   const parts: string[] = []
   if (firstTextMs !== null) {
     parts.push(`${t('First text')} ${firstTextMs < 100 ? '<0.1' : (firstTextMs / 1000).toFixed(1)}s`)
   }
-  if (outputTokens && durationMs && durationMs > 0) {
+  if (outputTokens > 0 && durationMs > 0) {
     const rate = outputTokens * 1000 / durationMs
-    parts.push(`${t('Average')} ${rate < 0.1 ? '<0.1' : rate.toFixed(1)} TPS`)
+    parts.push(`${t('Average')} ${estimatedTokens ? '≈' : ''}${rate < 0.1 ? '<0.1' : rate.toFixed(1)} TPS`)
   }
   return parts.join(' · ')
 })

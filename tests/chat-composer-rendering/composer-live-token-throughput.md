@@ -6,7 +6,7 @@
 
 #### Steps
 1. 发送普通消息，检查收到第一段非空正文前的状态。记录从轮次开始到首段正文的时间。
-2. 等待多段正文和整轮结束，用输出累计值增量除以整轮秒数核对平均 TPS。
+2. 选用能持续输出数秒的提示，观察首字、连续正文、工具等待及用量上报时的数值。整轮结束后，用输出累计值增量除以整轮秒数核对平均 TPS。
 3. 切换会话再返回，开始新一轮，检查统计重置。
 4. Run the tool-using prompt and observe the line during a tool wait. Complete a turn with no usage, then reload the page.
 5. Repeat in light and dark themes at desktop, `375x812`, and `768x1024` viewports.
@@ -15,7 +15,8 @@
 
 #### Expected Results
 - 输入框上方仅展示可用数据，例如「首字 1.8s · 平均 42.6 TPS」。两项都缺失时整行隐藏。
-- 首字只记录一次。整轮完成后才显示平均 TPS，包括工具与等待时间。中途重连、缺少可信基线或累计值回退时隐藏平均值。
+- 首字只记录一次。首段正文或有效用量到达后，平均 TPS 每秒更新，耗时包括工具与等待时间。整轮结束后数值停止随时间变化。
+- 用量尚未上报的正文按每 4 个 UTF-8 字节约 1 个 token 估算，显示「平均 ≈42.6 TPS」。有效累计值增加时改用实测值，重复通知不会清空后续正文估算。缺少可信基线或累计值回退时只使用本轮观测到的正文估算。中途恢复时不补算漏采数据，刷新后不恢复估算值。
 - Switching threads displays that thread's own latest result; reload restores completed results from existing local summaries. The line stays readable without clipping or overlap in both themes and all viewports.
 - With queued messages, the order is TPS, queue, input. TPS stays outside the continuous queue/input border and wraps on narrow screens. Queue and input have matching left/right edges, no gap and no rounded input corners at their shared boundary. Without a queue, the input has its full rounded outline. The terminal sits above the input area; approvals retain a queue directly attached to the request panel. Queue actions never submit the input form.
 - Main composers enable the side-conversation icon, Goal and draft persistence by default. Side composers explicitly disable these capabilities; their drafts are stored per parent thread in this browser. Main drafts survive thread switching and reload.

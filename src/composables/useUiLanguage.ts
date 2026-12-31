@@ -147,7 +147,7 @@ const zhCN: Record<string, string> = {
   'Average': '平均',
   'Worked for': '耗时',
   'Average output tokens per second for the full turn, including tools and waiting.': '整轮平均每秒输出 token，包含工具调用和等待时间。',
-  'First text is measured in this browser. Average TPS includes tools and waiting.': '首字为当前浏览器观测到首段正文的等待时间。整轮平均 TPS 包含工具调用和等待时间。',
+  'First text is measured in this browser. Average TPS includes tools and waiting. ≈ includes an estimate from streamed text.': '首字为当前浏览器收到首段正文的等待时间。平均 TPS 包含工具调用和等待时间。≈ 表示有部分用量根据流式正文估算。',
   'Worktree name and version': '工作树名称和版本',
   'Settings': '设置',
   'New in {appName}': '{appName} 新功能',
