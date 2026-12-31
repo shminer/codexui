@@ -162,6 +162,7 @@
           </button>
         </div>
         <textarea
+          :key="activeThreadId"
           ref="inputRef"
           v-model="draft"
           rows="1"
@@ -642,11 +643,7 @@ export type ComposerDraftPayload = {
   skills: Array<{ name: string; path: string }>
 }
 
-export type SubmitPayload = {
-  text: string
-  imageUrls: string[]
-  fileAttachments: FileAttachment[]
-  skills: Array<{ name: string; path: string }>
+export type SubmitPayload = ComposerDraftPayload & {
   mode: 'steer' | 'queue'
 }
 
@@ -1165,26 +1162,18 @@ function buildContextUsageView(
 }
 
 function onSubmit(mode: 'steer' | 'queue' = 'steer'): void {
-  const text = draft.value.trim()
   if (!canSubmit.value) return
-  emit('submit', {
-    text,
-    imageUrls: selectedImages.value.map((image) => image.url),
-    fileAttachments: [...fileAttachments.value],
-    skills: selectedSkills.value.map((s) => ({ name: s.name, path: s.path })),
-    mode,
-  })
-  if (props.persistDraft !== false) clearPersistedDraftForThread(props.activeThreadId)
+  const input = inputRef.value
+  const payload = currentDraft.value
+  // Starting a side thread can unmount this composer before its draft watcher runs.
   clearDraftState()
-  isComposerExpanded.value = false
-  folderUploadGroups.value = []
-  isAttachMenuOpen.value = false
-  closeMention()
+  syncDraft()
+  emit('submit', { ...payload, text: payload.text.trim(), mode })
   if (isAndroid || isMobile.value) {
-    inputRef.value?.blur()
+    input?.blur()
     return
   }
-  nextTick(() => inputRef.value?.focus())
+  nextTick(() => input?.focus())
 }
 
 function setActiveInProgressMode(mode: 'steer' | 'queue'): void {
@@ -1287,22 +1276,22 @@ function persistDraftForThread(threadId: string, payload: ComposerDraftPayload):
   }
 }
 
-function clearPersistedDraftForThread(threadId: string): void {
-  persistDraftForThread(threadId, {
-    text: '',
-    imageUrls: [],
-    fileAttachments: [],
-    skills: [],
-  })
-}
-
-function getCurrentDraftPayload(): ComposerDraftPayload {
+const currentDraft = computed<ComposerDraftPayload>(() => {
   return {
     text: draft.value,
     imageUrls: selectedImages.value.map((image) => image.url),
     fileAttachments: fileAttachments.value.map((attachment) => ({ ...attachment })),
     skills: selectedSkills.value.map((skill) => ({ name: skill.name, path: skill.path })),
   }
+})
+
+let lastSyncedDraft: ComposerDraftPayload | undefined
+function syncDraft(): void {
+  const payload = currentDraft.value
+  if (!lastActiveThreadId || lastSyncedDraft === payload) return
+  lastSyncedDraft = payload
+  if (props.persistDraft) persistDraftForThread(lastActiveThreadId, payload)
+  else emit('draft-change', payload)
 }
 
 function onInterrupt(): void {
@@ -2024,16 +2013,15 @@ watch(() => props.ownerDocument ?? document, (owner, _previous, onCleanup) => {
 watch(
   () => props.activeThreadId,
   (nextThreadId) => {
-    if (lastActiveThreadId && props.persistDraft !== false) {
-      persistDraftForThread(lastActiveThreadId, getCurrentDraftPayload())
-    }
-    clearDraftState()
-    const restored = props.persistDraft === false ? props.initialDraft : loadPersistedDraftForThread(nextThreadId)
+    if (props.persistDraft) syncDraft()
+    const restored = props.persistDraft ? loadPersistedDraftForThread(nextThreadId) : props.initialDraft
     if (restored) {
       replaceDraftState(restored)
-      onInputChange()
-    }
+      isComposerExpanded.value = false
+      void nextTick(() => onInputChange())
+    } else clearDraftState()
     lastActiveThreadId = nextThreadId.trim()
+    lastSyncedDraft = currentDraft.value
     isGoalPanelOpen.value = false
     isGoalEditing.value = false
     goalDraft.value = ''
@@ -2042,11 +2030,7 @@ watch(
   { immediate: true },
 )
 
-watch([draft, selectedImages, fileAttachments, selectedSkills], () => {
-  if (props.persistDraft === false && lastActiveThreadId) emit('draft-change', getCurrentDraftPayload())
-  if (!lastActiveThreadId || props.persistDraft === false) return
-  persistDraftForThread(lastActiveThreadId, getCurrentDraftPayload())
-}, { deep: true })
+watch(currentDraft, syncDraft)
 
 watch(draft, queueComposerOverflowMeasurement)
 

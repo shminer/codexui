@@ -2,6 +2,13 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
 describe('ThreadSideConversation wiring', () => {
+  it('clears the source draft before submitting can replace the side composer', async () => {
+    const composer = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')
+    const submit = composer.slice(composer.indexOf('function onSubmit('), composer.indexOf('function setActiveInProgressMode('))
+    expect(submit).toMatch(/currentDraft\.value[\s\S]*clearDraftState\(\)[\s\S]*syncDraft\(\)[\s\S]*emit\('submit'/)
+    expect(composer).toMatch(/<textarea\b[^>]*:key="activeThreadId"/)
+  })
+
   it('enables side plan implementation explicitly and forwards it to the side thread', async () => {
     const side = await readFile(new URL('./ThreadSideConversation.vue', import.meta.url), 'utf8')
     const app = await readFile(new URL('../../App.vue', import.meta.url), 'utf8')
