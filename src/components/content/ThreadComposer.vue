@@ -589,6 +589,7 @@ const props = withDefaults(defineProps<{
   ownerDocument?: Document
   persistDraft?: boolean
   initialDraft?: ComposerDraftPayload
+  submitFirstMessage?: (payload: ComposerDraftPayload) => Promise<boolean>
   allowGoal?: boolean
   allowSideConversation?: boolean
   cwd?: string
@@ -738,7 +739,7 @@ const suggestions = computed<MentionSuggestion[]>(() => {
 const isComposerExpanded = ref(false)
 const hasWrappedDraft = ref(false)
 let composerOverflowMeasurementQueued = false
-const draftGeneration = ref(0)
+const creatingThread = ref(false)
 let fileMentionSearchToken = 0
 let fileMentionDebounceTimer: ReturnType<typeof setTimeout> | null = null
 let dragDepth = 0
@@ -787,12 +788,15 @@ const isPlanModeWaitingForModel = computed(() =>
 )
 
 
+const hasPendingAttachments = computed(() =>
+  pendingAttachmentCount.value > 0 || folderUploadGroups.value.some(group => group.isUploading),
+)
 const canSubmit = computed(() => {
-  if (props.disabled) return false
+  if (props.disabled || creatingThread.value) return false
   if (props.isUpdatingSpeedMode) return false
   if (!props.activeThreadId) return false
   if (isPlanModeWaitingForModel.value) return false
-  if (pendingAttachmentCount.value > 0) return false
+  if (hasPendingAttachments.value) return false
   return draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0
 })
 const hasUnsavedDraft = computed(() =>
@@ -1161,14 +1165,24 @@ function buildContextUsageView(
   }
 }
 
-function onSubmit(mode: 'steer' | 'queue' = 'steer'): void {
+async function onSubmit(mode: 'steer' | 'queue' = 'steer'): Promise<void> {
   if (!canSubmit.value) return
   const input = inputRef.value
   const payload = currentDraft.value
+  const message = { ...payload, text: payload.text.trim(), mode }
+  const create = props.submitFirstMessage
+  if (create) {
+    creatingThread.value = true
+    try {
+      if (!await create(message) || currentDraft.value !== payload) return
+    } finally {
+      creatingThread.value = false
+    }
+  }
   // Starting a side thread can unmount this composer before its draft watcher runs.
   clearDraftState()
   syncDraft()
-  emit('submit', { ...payload, text: payload.text.trim(), mode })
+  if (!create) emit('submit', message)
   if (isAndroid || isMobile.value) {
     input?.blur()
     return
@@ -1181,7 +1195,6 @@ function setActiveInProgressMode(mode: 'steer' | 'queue'): void {
 }
 
 function replaceDraftState(payload: ComposerDraftPayload): void {
-  draftGeneration.value += 1
   draft.value = payload.text
   selectedImages.value = payload.imageUrls.map((url, index) => ({
     id: `queued-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
@@ -1257,22 +1270,21 @@ function loadPersistedDraftForThread(threadId: string): ComposerDraftPayload | n
   }
 }
 
-function persistDraftForThread(threadId: string, payload: ComposerDraftPayload): void {
-  if (typeof window === 'undefined') return
-  const normalizedThreadId = threadId.trim()
-  if (!normalizedThreadId) return
+function persistDraftForThread(threadId: string, payload: ComposerDraftPayload): boolean {
+  if (typeof window === 'undefined') return false
   try {
     const hasContent = payload.text.trim().length > 0
       || payload.imageUrls.length > 0
       || payload.fileAttachments.length > 0
       || payload.skills.length > 0
     if (hasContent) {
-      window.localStorage.setItem(getDraftStorageKey(normalizedThreadId), JSON.stringify(payload))
-      return
+      window.localStorage.setItem(getDraftStorageKey(threadId), JSON.stringify(payload))
+    } else {
+      window.localStorage.removeItem(getDraftStorageKey(threadId))
     }
-    window.localStorage.removeItem(getDraftStorageKey(normalizedThreadId))
+    return true
   } catch {
-    // Ignore localStorage failures (quota/private mode).
+    return false
   }
 }
 
@@ -1289,9 +1301,10 @@ let lastSyncedDraft: ComposerDraftPayload | undefined
 function syncDraft(): void {
   const payload = currentDraft.value
   if (!lastActiveThreadId || lastSyncedDraft === payload) return
+  if (props.persistDraft) {
+    if (!persistDraftForThread(lastActiveThreadId, payload)) return
+  } else emit('draft-change', payload)
   lastSyncedDraft = payload
-  if (props.persistDraft) persistDraftForThread(lastActiveThreadId, payload)
-  else emit('draft-change', payload)
 }
 
 function onInterrupt(): void {
@@ -1623,7 +1636,6 @@ function hasFilePayload(dataTransfer: DataTransfer | null): boolean {
 
 async function addFolderFiles(files: FileList | null): Promise<void> {
   if (!files || files.length === 0) return
-  const generation = draftGeneration.value
   const rows = Array.from(files)
   const firstRelativePath = (rows[0] as File & { webkitRelativePath?: string }).webkitRelativePath || rows[0].name
   const folderName = firstRelativePath.split('/').filter(Boolean)[0] || 'Folder'
@@ -1640,34 +1652,17 @@ async function addFolderFiles(files: FileList | null): Promise<void> {
     },
   ]
 
-  const updateGroup = (updater: (group: FolderUploadGroup) => FolderUploadGroup): void => {
-    if (generation !== draftGeneration.value) return
-    folderUploadGroups.value = folderUploadGroups.value.map((group) => (
-      group.id === groupId ? updater(group) : group
-    ))
-  }
-
+  const group = folderUploadGroups.value[folderUploadGroups.value.length - 1]
   for (const file of rows) {
-    try {
-      const serverPath = await uploadFile(file)
-      if (generation !== draftGeneration.value) return
-      if (serverPath) {
-        const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name
-        addFileAttachment(serverPath, relativePath)
-        updateGroup((group) => ({
-          ...group,
-          processed: group.processed + 1,
-          filePaths: [...group.filePaths, serverPath],
-        }))
-        continue
-      }
-      updateGroup((group) => ({ ...group, processed: group.processed + 1 }))
-    } catch {
-      updateGroup((group) => ({ ...group, processed: group.processed + 1 }))
+    const serverPath = await uploadFile(file).catch(() => '')
+    if (!folderUploadGroups.value.includes(group)) return
+    if (serverPath) {
+      addFileAttachment(serverPath, file.webkitRelativePath || file.name)
+      group.filePaths.push(serverPath)
     }
+    group.processed++
   }
-
-  updateGroup((group) => ({ ...group, isUploading: false }))
+  group.isUploading = false
 }
 
 function clearInputValue(inputRefEl: HTMLInputElement | null): void {
@@ -1772,7 +1767,7 @@ function onInputKeydown(event: KeyboardEvent): void {
     const steerAction = resolveComposerSteerAction({
       canSubmit: canSubmit.value,
       hasUnsavedDraft: hasUnsavedDraft.value,
-      hasPendingAttachments: pendingAttachmentCount.value > 0,
+      hasPendingAttachments: hasPendingAttachments.value,
       interactionDisabled: isInteractionDisabled.value,
       hasQueue: props.hasQueueAbove,
     })
@@ -1988,6 +1983,8 @@ defineExpose<ThreadComposerExposed>({
 })
 
 onBeforeUnmount(() => {
+  if (props.persistDraft) syncDraft()
+  lastActiveThreadId = ''
   if (fileMentionDebounceTimer) {
     clearTimeout(fileMentionDebounceTimer)
   }
