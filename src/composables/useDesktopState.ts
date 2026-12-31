@@ -8688,6 +8688,8 @@ export function useDesktopState() {
   async function respondToPendingServerRequest(reply: UiServerRequestReply): Promise<boolean> {
     const request = Object.values(pendingServerRequestsByThreadId.value).flat().find(row => row.id === reply.id)
     if (!request || request.sending) return false
+    const { threadId } = request
+    const sideEpoch = threadId === sideConversationThreadId.value ? sideConversationEpoch : undefined
     request.sending = true
     request.failed = false
     try {
@@ -8697,7 +8699,6 @@ export function useDesktopState() {
       })
       removePendingServerRequestById(reply.id)
       enforceInactiveThreadBodies()
-      return true
     } catch (unknownError) {
       request.failed = true
       error.value = unknownError instanceof Error ? unknownError.message : 'Failed to reply to server request'
@@ -8705,6 +8706,17 @@ export function useDesktopState() {
     } finally {
       request.sending = false
     }
+    const note = reply.followUpMessageText?.trim()
+    if (note && threadId) {
+      if (sideEpoch !== undefined) {
+        if (sideEpoch === sideConversationEpoch && threadId === sideConversationThreadId.value) {
+          await sendSideConversationMessage(note)
+        }
+      } else if (threadId === selectedThreadId.value) {
+        await sendMessageToSelectedThread(note).catch(() => undefined)
+      }
+    }
+    return true
   }
 
   function stopPolling(): void {

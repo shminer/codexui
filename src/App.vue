@@ -1021,7 +1021,7 @@
                       @edit-message="onEditMessage"
                       @implement-plan="onImplementPlan"
                       @reference-resource="onReferenceResource"
-                      @respond-server-request="onRespondServerRequest" />
+                      @respond-server-request="respondToPendingServerRequest" />
                   </div>
                 </div>
 
@@ -1064,7 +1064,7 @@
                     :request="selectedThreadPendingRequest"
                     :request-count="selectedThreadServerRequests.length"
                     :has-queue-above="selectedThreadQueuedMessages.length > 0"
-                    @respond-server-request="onRespondServerRequest"
+                    @respond-server-request="respondToPendingServerRequest"
                   />
                   <ThreadComposer
                     v-else
@@ -1209,7 +1209,7 @@
     @steer-first-queued-message="onSteerFirstSideConversationQueuedMessage"
     @remove-queued-message="removeSideConversationQueuedMessage"
     @reorder-queued-message="onReorderSideConversationQueuedMessage"
-    @respond-server-request="onRespondSideConversationServerRequest"
+    @respond-server-request="respondToPendingServerRequest"
   >
     <template v-if="sideAsyncQuestion" #question>
       <ThreadUserInput
@@ -1400,8 +1400,8 @@ import {
   startCodexLogin,
   switchAccount,
 } from './api/codexGateway'
-import type { ReasoningEffort, SpeedMode, UiAccountEntry, UiRateLimitWindow, UiServerRequest, UiServerRequestReply, UiThreadAutomation, UiThreadTokenUsage } from './types/codex'
-import type { ComposerDraftPayload, ThreadComposerExposed } from './components/content/ThreadComposer.vue'
+import type { ReasoningEffort, SpeedMode, UiAccountEntry, UiRateLimitWindow, UiServerRequest, UiThreadAutomation, UiThreadTokenUsage } from './types/codex'
+import type { ComposerDraftPayload, SubmitPayload, ThreadComposerExposed } from './components/content/ThreadComposer.vue'
 import type { GitCommitFileChange, GitCommitOption, LocalDirectoryEntry, TelegramStatus, ThreadTerminalQuickCommand, WorktreeBranchOption } from './api/codexGateway'
 import { getFreeModeStatus, setFreeMode, setFreeModeCustomKey, setCustomProvider } from './api/codexGateway'
 import { encodeLocalPathForUrl, getPathLeafName, getPathParent, isProjectlessChatPath, normalizePathForUi } from './pathUtils.js'
@@ -3203,20 +3203,7 @@ function onRequestProjectGitStatus(projectName: string): void {
   void loadGitRepoStatus(cwd)
 }
 
-function onRespondServerRequest(payload: UiServerRequestReply): void {
-  void handleServerRequestResponse(payload)
-}
-
-function onRespondSideConversationServerRequest(payload: UiServerRequestReply): void {
-  void respondToPendingServerRequest(payload).then((responded) => {
-    const followUpMessageText = payload.followUpMessageText?.trim() ?? ''
-    if (responded && followUpMessageText) {
-      void sendSideConversationMessage(followUpMessageText)
-    }
-  })
-}
-
-function onSubmitSideConversationMessage(payload: { text: string; imageUrls: string[]; fileAttachments: Array<{ label: string; path: string; fsPath: string }>; skills: Array<{ name: string; path: string }>; mode: 'steer' | 'queue' }): void {
+function onSubmitSideConversationMessage(payload: SubmitPayload): void {
   const editing = editingSideConversationQueuedMessageState.value
   editingSideConversationQueuedMessageState.value = null
   const queueIndex = payload.mode === 'queue' && editing?.threadId === sideConversationThreadId.value
@@ -3249,18 +3236,6 @@ function onEditSideConversationQueuedMessage(messageId: string): void {
 
 function onReorderSideConversationQueuedMessage(payload: { draggedId: string; targetId: string }): void {
   reorderSideConversationQueuedMessage(payload.draggedId, payload.targetId)
-}
-
-async function handleServerRequestResponse(payload: UiServerRequestReply): Promise<void> {
-  const responded = await respondToPendingServerRequest(payload)
-  const followUpMessageText = payload.followUpMessageText?.trim() ?? ''
-  if (!responded || !followUpMessageText || isHomeRoute.value) return
-
-  try {
-    await sendMessageToSelectedThread(followUpMessageText, [], [], 'steer', [])
-  } catch {
-    // sendMessageToSelectedThread already surfaces the error through shared state.
-  }
 }
 
 async function onForkThreadFromMessage(payload: { threadId: string; turnId: string }): Promise<void> {
@@ -3621,7 +3596,7 @@ async function syncAfterMobileResume(): Promise<void> {
   }
 }
 
-function onSubmitThreadMessage(payload: { text: string; imageUrls: string[]; fileAttachments: Array<{ label: string; path: string; fsPath: string }>; skills: Array<{ name: string; path: string }>; mode: 'steer' | 'queue' }): void {
+function onSubmitThreadMessage(payload: SubmitPayload): void {
   const text = payload.text
   scheduleMobileConversationJumpToLatest()
   const editingState = editingQueuedMessageState.value

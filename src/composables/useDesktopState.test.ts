@@ -328,6 +328,26 @@ describe('agent questions', () => {
     expect(gatewayMocks.answerAsyncQuestions).not.toHaveBeenCalled()
   })
 
+  it.each(['main', 'side'])('does not send a delayed %s approval note to the next thread', async (source) => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    if (source === 'side') await state.openSideConversation('thread-1')
+    const threadId = source === 'side' ? state.sideConversationThreadId.value : 'thread-1'
+    emit({ method: 'server/request', params: {
+      id: 47, method: 'item/commandExecution/requestApproval', params: { threadId, turnId: 'turn-1', itemId: 'command' },
+    } })
+    let finish!: () => void
+    gatewayMocks.replyToServerRequest.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    const pending = state.respondToPendingServerRequest({ id: 47, result: { decision: 'decline' }, followUpMessageText: 'only for thread 1' })
+    state.primeSelectedThread('thread-2')
+    if (source === 'side') {
+      gatewayMocks.startSideConversation.mockResolvedValueOnce({ threadId: 'side-2' })
+      await state.openSideConversation('thread-2')
+    }
+    finish()
+    await expect(pending).resolves.toBe(true)
+    expect(gatewayMocks.startThreadTurn).not.toHaveBeenCalled()
+  })
+
   it('routes a question to its thread and sends a single reply for repeated clicks', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     emit({
