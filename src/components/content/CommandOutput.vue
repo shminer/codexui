@@ -37,9 +37,10 @@ const preview = computed(() => props.message.commandExecution ? limitCommandExec
 const text = computed(() => detail.value?.text ?? preview.value?.aggregatedOutput ?? '')
 const offset = computed(() => detail.value?.offset ?? preview.value?.outputOffset ?? 0)
 const totalLength = computed(() => detail.value?.totalLength ?? preview.value?.outputTotalLength ?? text.value.length)
-const canReadSource = computed(() => props.recoverableHistory !== false && Boolean(props.threadId && props.message.turnId))
-const canReadHistory = computed(() => preview.value?.status !== 'inProgress' && (!props.message.commandExecution?.outputTruncated || canReadSource.value))
-const canCopyFull = computed(() => !props.message.commandExecution?.outputTruncated || (canReadHistory.value && canReadSource.value))
+const hasFullOutput = computed(() => !props.message.commandExecution?.outputTruncated)
+const canReadHistory = computed(() => preview.value?.status !== 'inProgress'
+  && (hasFullOutput.value || (props.recoverableHistory !== false && Boolean(props.threadId && props.message.turnId))))
+const canCopyFull = computed(() => hasFullOutput.value || canReadHistory.value)
 
 function resetDetail(): void {
   generation += 1
@@ -99,18 +100,8 @@ async function copyFullOutput(event: MouseEvent): Promise<void> {
   }
 }
 
-watch(() => [props.threadId, props.message.id, props.recoverableHistory, props.historySource], () => {
-  resetDetail()
-  copied.value = false
-  if (copiedTimer) clearTimeout(copiedTimer)
-})
-onBeforeUnmount(() => {
-  generation += 1
-  copyGeneration += 1
-  copying.value = false
-  detail.value = null
-  if (copiedTimer) clearTimeout(copiedTimer)
-})
+watch([() => props.threadId, () => props.message.id, () => props.recoverableHistory, () => props.historySource], resetDetail)
+onBeforeUnmount(resetDetail)
 </script>
 
 <style scoped>

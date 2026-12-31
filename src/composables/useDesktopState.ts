@@ -5153,16 +5153,22 @@ export function useDesktopState() {
     return item ? toUiImageView(item) : null
   }
 
-  function readCommandEvent(notification: RpcNotification): UiMessage | null {
-    if (notification.method !== 'item/started' && notification.method !== 'item/completed') return null
+  function applyCommandEvent(threadId: string, notification: RpcNotification): void {
+    const started = notification.method === 'item/started'
+    if (!started && notification.method !== 'item/completed') return
     const params = asRecord(notification.params)
     const item = asRecord(params?.item)
-    const message = item && toUiCommand(item, notification.method === 'item/started')
-    if (!message) return null
-    const threadId = extractThreadIdFromNotification(notification)
-    const turnId = readString(params?.turnId) || readString(params?.turn_id)
-    const turnIndex = threadId && turnId ? turnIndexByTurnIdByThreadId.value[threadId]?.[turnId] : undefined
-    return { ...message, turnId: turnId || undefined, turnIndex }
+    const command = item && toUiCommand(item, started)
+    if (!command) return
+    const turnId = readString(params?.turnId) || readString(params?.turn_id) || undefined
+    const turnIndex = turnId ? turnIndexByTurnIdByThreadId.value[threadId]?.[turnId] : undefined
+    // A replayed start must not overwrite output or a completed command.
+    const existing = started ? findCommand(threadId, command.id) : undefined
+    const message = { ...command, turnId, turnIndex, ...(existing?.commandExecution ? existing : undefined) }
+    upsertLiveCommand(threadId, message)
+    if (started && message.commandExecution?.status === 'inProgress') {
+      setTurnActivityForThread(threadId, { label: 'Running command', details: [message.commandExecution.command] })
+    }
   }
 
   function readCommandOutputDelta(notification: RpcNotification): { itemId: string; delta: string } | null {
@@ -5228,9 +5234,7 @@ export function useDesktopState() {
     for (const [key, pending] of pendingCommandOutputByKey) {
       if (threadId && pending.threadId !== threadId) continue
       pendingCommandOutputByKey.delete(key)
-      const current = liveCommandsByThreadId.value[pending.threadId]?.find((message) => message.id === pending.itemId)
-        ?? sideLiveMessagesByThreadId.value[pending.threadId]?.find((message) => message.id === pending.itemId)
-        ?? persistedMessagesByThreadId.value[pending.threadId]?.find((message) => message.id === pending.itemId)
+      const current = findCommand(pending.threadId, pending.itemId)
       if (current) upsertLiveCommand(pending.threadId, { ...current, commandExecution: pending.data })
     }
     for (const [key, pending] of pendingAgentTextByKey) {
@@ -5269,13 +5273,16 @@ export function useDesktopState() {
     else scheduleContentDeltaFlush()
   }
 
-  function queueCommandOutputDelta(threadId: string, itemId: string, delta: string): void {
-    const current = liveCommandsByThreadId.value[threadId]?.find((message) => message.id === itemId)
+  function findCommand(threadId: string, itemId: string): UiMessage | undefined {
+    return liveCommandsByThreadId.value[threadId]?.find((message) => message.id === itemId)
       ?? sideLiveMessagesByThreadId.value[threadId]?.find((message) => message.id === itemId)
       ?? persistedMessagesByThreadId.value[threadId]?.find((message) => message.id === itemId)
-    if (!current?.commandExecution) return
+  }
+
+  function queueCommandOutputDelta(threadId: string, itemId: string, delta: string): void {
     const key = JSON.stringify([threadId, itemId])
-    const data = pendingCommandOutputByKey.get(key)?.data ?? current.commandExecution
+    const data = pendingCommandOutputByKey.get(key)?.data ?? findCommand(threadId, itemId)?.commandExecution
+    if (!data) return
     const appended = { ...data, aggregatedOutput: `${data.aggregatedOutput}${delta}` }
     pendingCommandOutputByKey.set(key, { threadId, itemId, data: appended })
     // Copy/truncate once per batch, rather than copying a 64 Ki tail for every token.
@@ -5756,19 +5763,7 @@ export function useDesktopState() {
       }
     }
 
-    const command = readCommandEvent(notification)
-    if (command && notification.method === 'item/started') {
-      const existing = liveCommandsByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
-        ?? sideLiveMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
-        ?? persistedMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
-      const message = existing?.commandExecution ? { ...command, ...existing } : command
-      upsertLiveCommand(notificationThreadId, message)
-      if (message.commandExecution?.status === 'inProgress') {
-        setTurnActivityForThread(notificationThreadId, { label: 'Running command', details: [message.commandExecution.command] })
-      }
-    } else if (command) {
-      upsertLiveCommand(notificationThreadId, command)
-    }
+    applyCommandEvent(notificationThreadId, notification)
 
     const commandDelta = readCommandOutputDelta(notification)
     if (commandDelta) {

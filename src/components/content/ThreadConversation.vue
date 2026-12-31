@@ -80,11 +80,8 @@
             <CommandRow
               :key="message.id"
               :message="message"
-              :thread-id="activeThreadId"
+              v-bind="commandRowProps"
               :expanded="expandedCommandIds.has(message.id)"
-              :condensed="isLiveTurnRuntime"
-              :recoverable-history="recoverableHistory"
-              :history-source="historySource"
               @toggle="toggleCommandExpand(message)"
             />
             <time
@@ -268,27 +265,24 @@
                   <code v-if="message.automationDisplayName">{{ message.automationDisplayName }}</code>
                 </div>
                 <div v-if="message.messageType === 'worked'" class="worked-separator-wrap" aria-live="polite">
-                  <button type="button" class="worked-separator" @click="toggleWorkedExpand(message)">
+                  <button type="button" class="worked-separator" :aria-expanded="commandPageStarts.has(message.id)" @click="toggleWorkedExpand(message.id)">
                     <span class="worked-separator-line" aria-hidden="true" />
-                    <span class="worked-chevron" :class="{ 'worked-chevron-open': isWorkedExpanded(message) }">▶</span>
+                    <span class="worked-chevron" :class="{ 'worked-chevron-open': commandPageStarts.has(message.id) }">▶</span>
                     <p class="worked-separator-text">{{ workedLabel(message.text) }}</p>
                     <span class="worked-separator-line" aria-hidden="true" />
                   </button>
-                  <div v-if="isWorkedExpanded(message)" class="worked-details">
+                  <div v-if="workedPages[message.id]" class="worked-details">
                     <CommandRow
-                      v-for="cmd in getCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id)"
+                      v-for="cmd in workedPages[message.id].commands"
                       :key="cmd.id"
                       :message="cmd"
-                      :thread-id="activeThreadId"
+                      v-bind="commandRowProps"
                       :expanded="expandedCommandIds.has(cmd.id)"
-                      :condensed="isLiveTurnRuntime"
-                      :recoverable-history="recoverableHistory"
-                      :history-source="historySource"
                       @toggle="toggleCommandExpand(cmd)"
                     />
-                    <div v-if="getCommandsForWorked(messages, messages.indexOf(message)).length > COMMAND_PAGE_SIZE" class="command-page-tools">
-                      <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="commandPageStart(getCommandsForWorked(messages, messages.indexOf(message)), message.id) === 0" @click="moveCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id, -1)"><IconTablerChevronLeft /></button>
-                      <button type="button" title="Later commands" aria-label="Later commands" :disabled="commandPageStart(getCommandsForWorked(messages, messages.indexOf(message)), message.id) + COMMAND_PAGE_SIZE >= getCommandsForWorked(messages, messages.indexOf(message)).length" @click="moveCommandPage(getCommandsForWorked(messages, messages.indexOf(message)), message.id, 1)"><IconTablerChevronRight /></button>
+                    <div v-if="workedPages[message.id].last > 0" class="command-page-tools">
+                      <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="workedPages[message.id].start === 0" @click="moveCommandPage(message.id, -1)"><IconTablerChevronLeft /></button>
+                      <button type="button" title="Later commands" aria-label="Later commands" :disabled="workedPages[message.id].start === workedPages[message.id].last" @click="moveCommandPage(message.id, 1)"><IconTablerChevronRight /></button>
                     </div>
                   </div>
                 </div>
@@ -734,10 +728,9 @@ import IconTablerX from '../icons/IconTablerX.vue'
 type HighlightJsModule = (typeof import('highlight.js/lib/common'))['default']
 
 const expandedCommandIds = ref<Set<string>>(new Set())
-const expandedWorkedIds = ref<Set<string>>(new Set())
 const expandedFileChangeSummaryIds = ref<Set<string>>(new Set())
 const COMMAND_PAGE_SIZE = 30
-const commandPageStarts = ref<Record<string, number>>({})
+const commandPageStarts = ref(new Map<string, number | null>())
 const activeDiffViewerSummary = ref<TurnFileChangeSummary | null>(null)
 const activeDiffViewerChangeKey = ref('')
 const isDiffViewerFileListOpen = ref(false)
@@ -867,12 +860,15 @@ function isCopyableAssistantMessage(message: UiMessage): boolean {
     && !(message.messageType ?? '').endsWith('.live')
 }
 
-const isLiveTurnRuntime = computed(() =>
-  Boolean(props.liveOverlay) || props.messages.some((message) =>
+const commandRowProps = computed(() => ({
+  threadId: props.activeThreadId,
+  recoverableHistory: props.recoverableHistory,
+  historySource: props.historySource,
+  condensed: Boolean(props.liveOverlay) || props.messages.some((message) =>
     message.commandExecution?.status === 'inProgress' ||
     (message.role === 'assistant' && message.messageType === 'agentMessage.live' && message.text.trim().length > 0),
   ),
-)
+}))
 
 function readPlanExplanation(message: UiMessage): string {
   return readPlanData(message)?.explanation ?? ''
@@ -899,18 +895,23 @@ function toggleCommandExpand(message: UiMessage): void {
   else expanded.add(message.id)
 }
 
-function commandPageStart(commands: UiMessage[], groupId: string): number {
-  return Math.min(commandPageStarts.value[groupId] ?? Math.max(0, commands.length - COMMAND_PAGE_SIZE), Math.max(0, commands.length - COMMAND_PAGE_SIZE))
-}
+const workedPages = computed(() => {
+  const pages: Record<string, { commands: UiMessage[]; start: number; last: number }> = Object.create(null)
+  if (!commandPageStarts.value.size) return pages
+  props.messages.forEach((message, index) => {
+    const offset = commandPageStarts.value.get(message.id)
+    if (offset === undefined) return
+    const commands = getCommandsForWorked(props.messages, index)
+    const last = Math.max(0, commands.length - COMMAND_PAGE_SIZE)
+    const start = Math.min(offset ?? last, last)
+    pages[message.id] = { commands: commands.slice(start, start + COMMAND_PAGE_SIZE), start, last }
+  })
+  return pages
+})
 
-function getCommandPage(commands: UiMessage[], groupId: string): UiMessage[] {
-  const start = commandPageStart(commands, groupId)
-  return commands.slice(start, start + COMMAND_PAGE_SIZE)
-}
-
-function moveCommandPage(commands: UiMessage[], groupId: string, direction: number): void {
-  const start = Math.max(0, Math.min(commands.length - COMMAND_PAGE_SIZE, commandPageStart(commands, groupId) + direction * COMMAND_PAGE_SIZE))
-  commandPageStarts.value = { ...commandPageStarts.value, [groupId]: start }
+function moveCommandPage(id: string, direction: -1 | 1): void {
+  const { start, last } = workedPages.value[id]
+  commandPageStarts.value.set(id, Math.max(0, Math.min(last, start + direction * COMMAND_PAGE_SIZE)))
 }
 
 function workedLabel(text: string): string {
@@ -919,16 +920,9 @@ function workedLabel(text: string): string {
   return t('Worked for {duration}', { duration })
 }
 
-function toggleWorkedExpand(message: UiMessage): void {
-  const next = new Set(expandedWorkedIds.value)
-  if (next.has(message.id)) next.delete(message.id)
-  else next.add(message.id)
-  expandedWorkedIds.value = next
-  if (!next.has(message.id)) delete commandPageStarts.value[message.id]
-}
-
-function isWorkedExpanded(message: UiMessage): boolean {
-  return expandedWorkedIds.value.has(message.id)
+function toggleWorkedExpand(id: string): void {
+  // A null offset opens the latest page and follows new commands until the user pages.
+  if (!commandPageStarts.value.delete(id)) commandPageStarts.value.set(id, null)
 }
 
 function toggleFileChangeSummary(message: UiMessage): void {
@@ -987,7 +981,7 @@ function getCommandsForWorked(messages: UiMessage[], workedIndex: number): UiMes
   const result: UiMessage[] = []
   for (let i = workedIndex - 1; i >= 0; i--) {
     const m = messages[i]
-    if (m.messageType === 'commandExecution') result.push(m)
+    if (isCommandMessage(m)) result.push(m)
     else if (m.role === 'user' || m.messageType === 'worked') break
   }
   return result.reverse()
@@ -2670,14 +2664,13 @@ watch(
   async (next) => {
     if (props.isLoading) return
 
-    const commandIds = new Set(
-      next
-        .filter((message) => message.messageType === 'commandExecution' && message.commandExecution)
-        .map((message) => message.id),
-    )
-    expandedCommandIds.value = pruneCommandIdSet(expandedCommandIds.value, commandIds)
-    expandedWorkedIds.value = pruneCommandIdSet(expandedWorkedIds.value, new Set(next.filter((message) => message.messageType === 'worked').map((message) => message.id)))
-    commandPageStarts.value = Object.fromEntries(Object.entries(commandPageStarts.value).filter(([id]) => expandedWorkedIds.value.has(id)))
+    if (expandedCommandIds.value.size || commandPageStarts.value.size) {
+      const ids = new Set(next.map(message => message.id))
+      expandedCommandIds.value = pruneCommandIdSet(expandedCommandIds.value, ids)
+      for (const id of commandPageStarts.value.keys()) {
+        if (!ids.has(id)) commandPageStarts.value.delete(id)
+      }
+    }
     expandedFileChangeSummaryIds.value = pruneCommandIdSet(
       expandedFileChangeSummaryIds.value,
       new Set([
@@ -2754,9 +2747,8 @@ watch(
     scrollerGeneration.value += 1
     clearRenderCaches()
     expandedCommandIds.value = new Set()
-    expandedWorkedIds.value = new Set()
     expandedFileChangeSummaryIds.value = new Set()
-    commandPageStarts.value = {}
+    commandPageStarts.value.clear()
     closeDiffViewer()
     mcpElicitationAnswers.value = {}
     if (streamRenderTimer) clearTimeout(streamRenderTimer)

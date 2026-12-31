@@ -6583,7 +6583,10 @@ describe('bounded thread working sets', () => {
     emit({ method: 'item/commandExecution/outputDelta', params: { ...params, itemId: 'cmd', delta: 'tail' } })
     emit({ method: 'item/completed', params: { ...params, item: { id: 'cmd', type: 'commandExecution', command: 'long command', aggregatedOutput: `${'x'.repeat(100_000)}${'y'.repeat(10)}${'z'.repeat(200_000)}tail`, status: 'completed', exitCode: 0 } } })
     expect(state.messages.value.find(message => message.id === 'cmd')?.commandExecution?.aggregatedOutput.endsWith('tail')).toBe(true)
-    expect(state.messages.value.find(message => message.id === 'cmd')?.commandExecution?.status).toBe('completed')
+    const completed = state.messages.value.find(message => message.id === 'cmd')?.commandExecution
+    expect(completed?.status).toBe('completed')
+    emit({ method: 'item/started', params: { ...params, item: { id: 'cmd', type: 'commandExecution', command: 'long command' } } })
+    expect(state.messages.value.filter(message => message.id === 'cmd').map(message => message.commandExecution)).toEqual([completed])
     state.stopPolling()
   })
 
