@@ -55,7 +55,7 @@ import {
   type UiSubagent,
   type WorkspaceRootsState,
 } from '../api/codexGateway'
-import { normalizeFileChangeStatus, toUiFileChanges, toUiImageView, toUiPlan } from '../api/normalizers/v2'
+import { normalizeFileChangeStatus, toUiCommand, toUiFileChanges, toUiImageView, toUiPlan } from '../api/normalizers/v2'
 import { collectSubagents, mergeSubagents } from '../agentCollaboration'
 import type {
   CollaborationModeKind,
@@ -693,6 +693,7 @@ function areCommandExecutionsEqual(first?: CommandExecutionData, second?: Comman
   if (!first && !second) return true
   if (!first || !second) return false
   return first.status === second.status && first.aggregatedOutput === second.aggregatedOutput && first.exitCode === second.exitCode
+    && first.durationMs === second.durationMs && first.integration === second.integration && first.readFile === second.readFile
     && first.outputOffset === second.outputOffset && first.outputTotalLength === second.outputTotalLength
     && first.outputTruncated === second.outputTruncated
 }
@@ -5152,29 +5153,16 @@ export function useDesktopState() {
     return item ? toUiImageView(item) : null
   }
 
-  function readCommandExecutionStarted(notification: RpcNotification): UiMessage | null {
-    if (notification.method !== 'item/started') return null
+  function readCommandEvent(notification: RpcNotification): UiMessage | null {
+    if (notification.method !== 'item/started' && notification.method !== 'item/completed') return null
     const params = asRecord(notification.params)
     const item = asRecord(params?.item)
-    if (!item || item.type !== 'commandExecution') return null
-    const id = readString(item.id)
-    const command = readString(item.command)
-    if (!id) return null
-    const cwd = typeof item.cwd === 'string' ? item.cwd : null
+    const message = item && toUiCommand(item, notification.method === 'item/started')
+    if (!message) return null
     const threadId = extractThreadIdFromNotification(notification)
     const turnId = readString(params?.turnId) || readString(params?.turn_id)
-    const turnIndex = threadId && turnId
-      ? turnIndexByTurnIdByThreadId.value[threadId]?.[turnId]
-      : undefined
-    return {
-      id,
-      role: 'system',
-      text: command,
-      messageType: 'commandExecution',
-      commandExecution: { command, cwd, status: 'inProgress', aggregatedOutput: '', exitCode: null },
-      turnId: turnId || undefined,
-      turnIndex: typeof turnIndex === 'number' ? turnIndex : undefined,
-    }
+    const turnIndex = threadId && turnId ? turnIndexByTurnIdByThreadId.value[threadId]?.[turnId] : undefined
+    return { ...message, turnId: turnId || undefined, turnIndex }
   }
 
   function readCommandOutputDelta(notification: RpcNotification): { itemId: string; delta: string } | null {
@@ -5185,41 +5173,6 @@ export function useDesktopState() {
     const delta = readString(params.delta)
     if (!itemId || !delta) return null
     return { itemId, delta }
-  }
-
-  function readCommandExecutionCompleted(notification: RpcNotification): UiMessage | null {
-    if (notification.method !== 'item/completed') return null
-    const params = asRecord(notification.params)
-    const item = asRecord(params?.item)
-    if (!item || item.type !== 'commandExecution') return null
-    const id = readString(item.id)
-    const command = readString(item.command)
-    if (!id) return null
-    const cwd = typeof item.cwd === 'string' ? item.cwd : null
-    const statusRaw = readString(item.status)
-    const status: CommandExecutionData['status'] =
-      statusRaw === 'failed' ? 'failed' : statusRaw === 'declined' ? 'declined' : statusRaw === 'interrupted' ? 'interrupted' : 'completed'
-    const aggregatedOutput = typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : ''
-    const exitCode = typeof item.exitCode === 'number' ? item.exitCode : null
-    const threadId = extractThreadIdFromNotification(notification)
-    const turnId = readString(params?.turnId) || readString(params?.turn_id)
-    const turnIndex = threadId && turnId
-      ? turnIndexByTurnIdByThreadId.value[threadId]?.[turnId]
-      : undefined
-    return {
-      id,
-      role: 'system',
-      text: command,
-      messageType: 'commandExecution',
-      commandExecution: {
-        command, cwd, status, aggregatedOutput, exitCode,
-        outputTruncated: item.outputTruncated === true || undefined,
-        outputOffset: readNumber(item.outputOffset) ?? undefined,
-        outputTotalLength: readNumber(item.outputTotalLength) ?? undefined,
-      },
-      turnId: turnId || undefined,
-      turnIndex: typeof turnIndex === 'number' ? turnIndex : undefined,
-    }
   }
 
   function readCompletedFileChange(notification: RpcNotification): UiMessage | null {
@@ -5803,26 +5756,23 @@ export function useDesktopState() {
       }
     }
 
-    const commandStarted = readCommandExecutionStarted(notification)
-    if (commandStarted) {
-      const existing = liveCommandsByThreadId.value[notificationThreadId]?.find((message) => message.id === commandStarted.id)
-        ?? sideLiveMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === commandStarted.id)
-        ?? persistedMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === commandStarted.id)
-      const message = existing?.commandExecution ? { ...commandStarted, ...existing } : commandStarted
+    const command = readCommandEvent(notification)
+    if (command && notification.method === 'item/started') {
+      const existing = liveCommandsByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
+        ?? sideLiveMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
+        ?? persistedMessagesByThreadId.value[notificationThreadId]?.find((message) => message.id === command.id)
+      const message = existing?.commandExecution ? { ...command, ...existing } : command
       upsertLiveCommand(notificationThreadId, message)
       if (message.commandExecution?.status === 'inProgress') {
         setTurnActivityForThread(notificationThreadId, { label: 'Running command', details: [message.commandExecution.command] })
       }
+    } else if (command) {
+      upsertLiveCommand(notificationThreadId, command)
     }
 
     const commandDelta = readCommandOutputDelta(notification)
     if (commandDelta) {
       queueCommandOutputDelta(notificationThreadId, commandDelta.itemId, commandDelta.delta)
-    }
-
-    const commandCompleted = readCommandExecutionCompleted(notification)
-    if (commandCompleted) {
-      upsertLiveCommand(notificationThreadId, commandCompleted)
     }
 
     const completedFileChange = readCompletedFileChange(notification)

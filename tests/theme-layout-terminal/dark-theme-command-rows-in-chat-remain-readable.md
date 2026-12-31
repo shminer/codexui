@@ -1,34 +1,13 @@
-### Feature: Dark theme command rows in chat remain readable
+### 聊天中的命令和集成调用
 
-#### Prerequisites
-- App is running from this repository.
-- Open any thread that contains command execution entries.
-- Appearance is set to `Dark` in Settings.
+#### 准备
+- 打开包含连续命令、长 PowerShell 和 Bash 命令、非零退出码、长输出及 Desktop Commander 的 read_file 调用的会话。另准备两条并行命令和一条文件变更记录。
+- 在浅色、深色模式下分别用 375px 和桌面宽度检查。
 
-#### Steps
-1. Open a thread with one or more command execution rows in the conversation.
-2. Verify command label text, grouped command label text, and status text in collapsed rows.
-3. Locate a file-change summary row (for example: `▶ 2 files changed · 2 edited`) and verify the chevron and summary text are readable.
-4. Expand a command row to show output and inspect the output panel border contrast.
-5. Confirm status colors for running/success/error command rows are distinguishable in dark mode.
-6. Toggle back to `Light` theme and confirm command rows still use the existing light styling.
-
-#### Expected Results
-- Command labels and grouped command labels are readable against dark row backgrounds.
-- File-change summary rows keep readable chevron and summary text in dark mode.
-- Default status text is readable in dark mode.
-- Running/success/error status colors remain visible in dark mode.
-- Expanded command output border is visible without using a bright light-theme border.
-- Light theme command row styling is unchanged.
-
-#### Rollback/Cleanup
-- Return appearance setting to the previous user preference.
-
-### 手机端长命令与历史折叠
-
-- 准备 375px 宽的对话，包含连续的成功、失败命令和一条正在执行的长 PowerShell 命令，另备一条 `/bin/bash -lc` 命令。
-- 在浅色和深色主题下分别检查。运行中的长命令默认折叠，最多预览两行，状态「运行中」保持可见，输出隐藏。
-- 点击预览行，确认命令正文完整换行，输出随执行更新。点「原始命令」可查看启动前缀，切换前后复制命令都应得到相同原文。复制输出时只得到输出内容。
-- 在执行期间点顶部「收起」，确认正文恢复两行以内的预览，后续输出不会自动展开命令。再次点开应能看到最新输出。两条命令并行时，展开或收起其中一条不影响另一条。
-- 检查历史组，确认有失败时显示异常标记。展开后每条命令最多预览两行，点开可查看完整内容和输出。运行结束后应并入相邻历史。并行执行时每条运行中的命令都应可见。
-- 展开 Worked 记录，确认命令的显示、复制与折叠一致。完成后恢复原主题和窗口宽度。
+#### 操作和预期
+1. 查看连续命令。每条命令单独显示，长命令在一行内省略，命令超过一秒时显示耗时。没有时长数据时不显示耗时。失败、拒绝和停止提示清楚可读。
+2. 观察并行命令的扫光。展开一条，确认另一条保持原状，收起后新输出不会自动打开。启用减少动态效果后检查文字可读且没有扫光或折叠动画。
+3. 展开命令，检查原始命令切换和复制，复制内容应包含完整启动前缀。翻看较早输出，再放大并按 Esc 返回，页码应保留。复制完整输出不应混入命令。
+4. 展开 Desktop Commander 行，应显示“隐藏 Read File or URL”和“View file · 文件名”。点击文件名检查内容，再收起。放大时能看到文件内容，关闭后恢复行内状态。
+5. 刷新后检查命令顺序和状态，搜索中间一条命令并定位。展开总耗时分隔线，检查命令分页、复制和折叠。文件变更摘要仍应清晰可读。
+6. 恢复原主题、窗口宽度和动态效果设置。

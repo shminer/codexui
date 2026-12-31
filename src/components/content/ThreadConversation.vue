@@ -52,7 +52,7 @@
         <div class="message-row">
           <div class="message-stack">
             <article class="live-overlay-inline" aria-live="polite">
-              <p class="live-overlay-label">{{ liveOverlay.activityLabel }}</p>
+              <p v-if="!hasRunningCommandLabel" class="live-overlay-label">{{ liveOverlay.activityLabel }}</p>
               <p v-if="liveOverlay.reasoningText" class="live-overlay-reasoning">{{ liveOverlay.reasoningText }}</p>
               <div v-if="liveOverlay.errorText" class="live-overlay-error">
                 <span>{{ liveOverlay.errorText }}</span>
@@ -77,39 +77,8 @@
         </div>
         <div v-else-if="isCommandMessage(message)" class="message-row" data-role="system">
           <div class="message-stack" data-role="system">
-            <template v-if="groupedCommandsByLatestId[message.id]">
-              <button
-                type="button"
-                class="cmd-row cmd-row-group cmd-compact"
-                :class="{ 'cmd-expanded': isCommandGroupExpanded(message) }"
-                :aria-expanded="isCommandGroupExpanded(message)"
-                @click="toggleCommandGroup(message)"
-              >
-                <span class="cmd-chevron" :class="{ 'cmd-chevron-open': isCommandGroupExpanded(message) }">▶</span>
-                <span class="cmd-group-label">{{ commandGroupSummaryLabel(message) }}</span>
-                <span v-if="groupedCommandsByLatestId[message.id].hasError" class="text-xs text-rose-500">{{ t('Has errors') }}</span>
-                <span v-else class="text-emerald-600">✓</span>
-              </button>
-              <div v-if="isCommandGroupExpanded(message)" class="cmd-group-inner w-full">
-                <CommandRow
-                  v-for="cmd in getCommandPage(groupedCommandsByLatestId[message.id].commands, message.id)"
-                  :key="cmd.id"
-                  :message="cmd"
-                  :thread-id="activeThreadId"
-                  :expanded="expandedCommandIds.has(cmd.id)"
-                  :condensed="isLiveTurnRuntime"
-                  :recoverable-history="recoverableHistory"
-                  :history-source="historySource"
-                  @toggle="toggleCommandExpand(cmd)"
-                />
-                <div v-if="groupedCommandsByLatestId[message.id].commands.length > COMMAND_PAGE_SIZE" class="command-page-tools">
-                  <button type="button" title="Earlier commands" aria-label="Earlier commands" :disabled="commandPageStart(groupedCommandsByLatestId[message.id].commands, message.id) === 0" @click="moveCommandPage(groupedCommandsByLatestId[message.id].commands, message.id, -1)"><IconTablerChevronLeft /></button>
-                  <button type="button" title="Later commands" aria-label="Later commands" :disabled="commandPageStart(groupedCommandsByLatestId[message.id].commands, message.id) + COMMAND_PAGE_SIZE >= groupedCommandsByLatestId[message.id].commands.length" @click="moveCommandPage(groupedCommandsByLatestId[message.id].commands, message.id, 1)"><IconTablerChevronRight /></button>
-                </div>
-              </div>
-            </template>
             <CommandRow
-              v-else
+              :key="message.id"
               :message="message"
               :thread-id="activeThreadId"
               :expanded="expandedCommandIds.has(message.id)"
@@ -119,7 +88,7 @@
               @toggle="toggleCommandExpand(message)"
             />
             <time
-              v-if="formatMessageDateTime(message.createdAtIso)"
+              v-if="expandedCommandIds.has(message.id) && formatMessageDateTime(message.createdAtIso)"
               class="message-timestamp"
               :datetime="message.createdAtIso"
             >{{ formatMessageDateTime(message.createdAtIso) }}</time>
@@ -302,7 +271,7 @@
                   <button type="button" class="worked-separator" @click="toggleWorkedExpand(message)">
                     <span class="worked-separator-line" aria-hidden="true" />
                     <span class="worked-chevron" :class="{ 'worked-chevron-open': isWorkedExpanded(message) }">▶</span>
-                    <p class="worked-separator-text">{{ message.text }}</p>
+                    <p class="worked-separator-text">{{ workedLabel(message.text) }}</p>
                     <span class="worked-separator-line" aria-hidden="true" />
                   </button>
                   <div v-if="isWorkedExpanded(message)" class="worked-details">
@@ -765,7 +734,6 @@ import IconTablerX from '../icons/IconTablerX.vue'
 type HighlightJsModule = (typeof import('highlight.js/lib/common'))['default']
 
 const expandedCommandIds = ref<Set<string>>(new Set())
-const expandedCommandGroupIds = ref<Set<string>>(new Set())
 const expandedWorkedIds = ref<Set<string>>(new Set())
 const expandedFileChangeSummaryIds = ref<Set<string>>(new Set())
 const COMMAND_PAGE_SIZE = 30
@@ -906,36 +874,6 @@ const isLiveTurnRuntime = computed(() =>
   ),
 )
 
-const groupedCommandsByLatestId = computed(() => {
-  const groups: Record<string, { commands: UiMessage[]; hasError: boolean }> = {}
-  let commands: UiMessage[] = []
-  for (let i = 0; i < props.messages.length; i++) {
-    const message = props.messages[i]
-    if (!isCommandMessage(message) || message.commandExecution?.status === 'inProgress') continue
-    commands.push(message)
-    const next = props.messages[i + 1]
-    if (next && isCommandMessage(next) && next.commandExecution?.status !== 'inProgress') continue
-    if (commands.length > 1 || next?.commandExecution?.status === 'inProgress') {
-      groups[message.id] = {
-        commands,
-        hasError: commands.some(({ commandExecution: ce }) => ce?.status !== 'completed' || ce.exitCode !== 0),
-      }
-    }
-    commands = []
-  }
-  return groups
-})
-
-const hiddenGroupedCommandIds = computed(() => {
-  const hidden = new Set<string>()
-  for (const [latestId, { commands }] of Object.entries(groupedCommandsByLatestId.value)) {
-    for (const command of commands) {
-      if (command.id !== latestId) hidden.add(command.id)
-    }
-  }
-  return hidden
-})
-
 function readPlanExplanation(message: UiMessage): string {
   return readPlanData(message)?.explanation ?? ''
 }
@@ -975,21 +913,10 @@ function moveCommandPage(commands: UiMessage[], groupId: string, direction: numb
   commandPageStarts.value = { ...commandPageStarts.value, [groupId]: start }
 }
 
-function toggleCommandGroup(message: UiMessage): void {
-  const next = new Set(expandedCommandGroupIds.value)
-  if (next.has(message.id)) next.delete(message.id)
-  else next.add(message.id)
-  expandedCommandGroupIds.value = next
-  if (!next.has(message.id)) delete commandPageStarts.value[message.id]
-}
-
-function isCommandGroupExpanded(message: UiMessage): boolean {
-  return expandedCommandGroupIds.value.has(message.id)
-}
-
-function commandGroupSummaryLabel(message: UiMessage): string {
-  const count = groupedCommandsByLatestId.value[message.id].commands.length
-  return t(count === 1 ? '1 command' : '{count} commands', { count })
+function workedLabel(text: string): string {
+  if (!text.startsWith('Worked for ')) return text
+  const duration = text.slice('Worked for '.length).replace(/(\d+)([hms])/g, (_, value, unit) => t(`{value}${unit}`, { value }))
+  return t('Worked for {duration}', { duration })
 }
 
 function toggleWorkedExpand(message: UiMessage): void {
@@ -1562,17 +1489,18 @@ const renderableMessages = computed(() => {
     const persistedIds = new Set(messages.map((message) => message.id))
     messages = [...searchTurnMessages.value.filter((message) => !persistedIds.has(message.id)), ...messages]
   }
-  const hiddenCommands = searchTargetId.value ? new Set(hiddenGroupedCommandIds.value) : hiddenGroupedCommandIds.value
   const hiddenChanges = searchTargetId.value ? new Set(hiddenFileChangeMessageIds.value) : hiddenFileChangeMessageIds.value
   if (searchTargetId.value) {
-    hiddenCommands.delete(searchTargetId.value)
     hiddenChanges.delete(searchTargetId.value)
   }
-  return filterRenderableThreadMessages(messages, hiddenCommands, hiddenChanges)
+  return filterRenderableThreadMessages(messages, hiddenChanges)
 })
+const hasRunningCommandLabel = computed(() => props.liveOverlay?.activityLabel === 'Running command'
+  && renderableMessages.value.some(({ commandExecution }) => commandExecution?.status === 'inProgress'))
 const timeline = computed<TimelineRow[]>(() => {
   const rows: TimelineRow[] = renderableMessages.value.map((message) => ({ id: message.id, message }))
   if (!props.liveOverlay) return rows
+  if (hasRunningCommandLabel.value && !props.liveOverlay.reasoningText && !props.liveOverlay.errorText) return rows
   const steeringIndex = props.liveOverlay.turnId ? rows.findIndex(({ message }) => message?.turnId === props.liveOverlay?.turnId
     && (message?.messageType === 'userMessage.optimistic.steer' || message?.messageType === 'userMessage.steer')) : -1
   rows.splice(steeringIndex < 0 ? rows.length : steeringIndex, 0, { id: 'conversation:live-overlay', message: null })
@@ -2748,13 +2676,8 @@ watch(
         .map((message) => message.id),
     )
     expandedCommandIds.value = pruneCommandIdSet(expandedCommandIds.value, commandIds)
-    expandedCommandGroupIds.value = pruneCommandIdSet(
-      expandedCommandGroupIds.value,
-      new Set(Object.keys(groupedCommandsByLatestId.value)),
-    )
     expandedWorkedIds.value = pruneCommandIdSet(expandedWorkedIds.value, new Set(next.filter((message) => message.messageType === 'worked').map((message) => message.id)))
-    const pageGroups = new Set([...expandedCommandGroupIds.value, ...expandedWorkedIds.value])
-    commandPageStarts.value = Object.fromEntries(Object.entries(commandPageStarts.value).filter(([id]) => pageGroups.has(id)))
+    commandPageStarts.value = Object.fromEntries(Object.entries(commandPageStarts.value).filter(([id]) => expandedWorkedIds.value.has(id)))
     expandedFileChangeSummaryIds.value = pruneCommandIdSet(
       expandedFileChangeSummaryIds.value,
       new Set([
@@ -2831,7 +2754,6 @@ watch(
     scrollerGeneration.value += 1
     clearRenderCaches()
     expandedCommandIds.value = new Set()
-    expandedCommandGroupIds.value = new Set()
     expandedWorkedIds.value = new Set()
     expandedFileChangeSummaryIds.value = new Set()
     commandPageStarts.value = {}
@@ -3638,6 +3560,10 @@ onBeforeUnmount(() => {
   @apply text-[9px] text-zinc-400 transition-transform duration-200 flex-shrink-0;
 }
 
+.worked-separator:not(:hover, :focus-visible) .worked-chevron:not(.worked-chevron-open) {
+  visibility: hidden;
+}
+
 .worked-chevron-open {
   transform: rotate(90deg);
 }
@@ -3647,7 +3573,8 @@ onBeforeUnmount(() => {
 }
 
 .worked-separator-text {
-  @apply m-0 text-sm leading-relaxed font-normal text-slate-800;
+  @apply m-0 text-sm leading-relaxed font-normal;
+  color: var(--cmd-muted);
 }
 
 .worked-details {
@@ -3704,10 +3631,6 @@ onBeforeUnmount(() => {
   transform: rotate(90deg);
 }
 
-.cmd-group-label {
-  @apply flex-1 min-w-0 truncate text-xs font-medium text-zinc-600;
-}
-
 .cmd-group-wrap {
   display: grid;
   grid-template-rows: 0fr;
@@ -3716,10 +3639,6 @@ onBeforeUnmount(() => {
 
 .cmd-group-wrap.cmd-group-visible {
   grid-template-rows: 1fr;
-}
-
-.cmd-group-inner {
-  @apply mb-1 flex min-h-0 flex-col gap-1 overflow-hidden pl-2;
 }
 
 .file-change-summary-block {

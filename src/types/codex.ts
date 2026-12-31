@@ -125,6 +125,9 @@ export type UiThreadAutomation = {
 
 export type CommandExecutionData = {
   command: string
+  durationMs?: number
+  integration?: string
+  readFile?: string
   cwd: string | null
   status: 'inProgress' | 'completed' | 'failed' | 'declined' | 'interrupted'
   aggregatedOutput: string

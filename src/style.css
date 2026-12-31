@@ -1076,11 +1076,27 @@
   @apply border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700;
 }
 
-:root.dark .cmd-row .output-block-copy-button {
+:root {
+  --cmd-muted: #858585;
+  --cmd-ink: #383b3e;
+  --cmd-error: #b04d4a;
+  --cmd-panel: #f7f7f8;
+  --cmd-surface: #fff;
+}
+
+:root.dark {
+  --cmd-muted: #aaaeb2;
+  --cmd-ink: #ededed;
+  --cmd-error: #f49b99;
+  --cmd-panel: #292a2c;
+  --cmd-surface: #202020;
+}
+
+:root.dark .cmd-activity .output-block-copy-button {
   @apply border-zinc-600 bg-zinc-700 text-zinc-200;
 }
 
-:root.dark .cmd-row .output-block-copy-button[data-copied='true'] {
+:root.dark .cmd-activity .output-block-copy-button[data-copied='true'] {
   @apply text-emerald-300;
 }
 
@@ -1090,34 +1106,6 @@
 
 :root.dark .cmd-chevron {
   @apply text-zinc-300;
-}
-
-:root.dark .cmd-label {
-  @apply text-zinc-300;
-}
-
-:root.dark .cmd-group-label {
-  @apply text-zinc-300;
-}
-
-:root.dark .cmd-status {
-  @apply text-zinc-400;
-}
-
-:root.dark .cmd-status-running .cmd-status {
-  @apply text-amber-300;
-}
-
-:root.dark .cmd-status-ok .cmd-status {
-  @apply text-emerald-300;
-}
-
-:root.dark .cmd-status-error .cmd-status {
-  @apply text-rose-300;
-}
-
-:root.dark .cmd-output-wrap.cmd-output-visible {
-  @apply border-zinc-700;
 }
 
 :root.dark .file-change-summary-label {
@@ -1624,10 +1612,6 @@
 
 :root.dark .review-pane-sheet-backdrop {
   @apply bg-black/55;
-}
-
-:root.dark .worked-separator-text {
-  @apply text-zinc-300;
 }
 
 :root.dark .worked-separator-line {

@@ -2,18 +2,19 @@
   <div class="command-output-detail">
     <div class="command-output-tools">
       <span v-if="totalLength > text.length" class="command-output-range">{{ offset + 1 }}-{{ offset + text.length }} / {{ totalLength }}</span>
-      <button v-if="canReadHistory && offset > 0" type="button" :disabled="loading" title="Earlier output" aria-label="Earlier output" @click="loadPage(Math.max(0, offset - MAX_COMMAND_OUTPUT_CHARS))"><IconTablerChevronLeft /></button>
-      <button v-if="canReadHistory && offset + text.length < totalLength" type="button" :disabled="loading" title="Later output" aria-label="Later output" @click="loadPage(offset + text.length)"><IconTablerChevronRight /></button>
-      <button v-if="detail" type="button" :disabled="loading" title="Latest output" aria-label="Latest output" @click="resetDetail"><IconTablerArrowUp /></button>
-      <button type="button" :disabled="copying || !canCopyFull" :title="copied ? 'Copied' : 'Copy full output'" :aria-label="copied ? 'Copied' : 'Copy full output'" @click="copyFullOutput"><IconTablerCopy /></button>
+      <button v-if="canReadHistory && offset > 0" type="button" :disabled="loading" :title="t('Earlier output')" :aria-label="t('Earlier output')" @click="loadPage(Math.max(0, offset - MAX_COMMAND_OUTPUT_CHARS))"><IconTablerChevronLeft /></button>
+      <button v-if="canReadHistory && offset + text.length < totalLength" type="button" :disabled="loading" :title="t('Later output')" :aria-label="t('Later output')" @click="loadPage(offset + text.length)"><IconTablerChevronRight /></button>
+      <button v-if="detail" type="button" :disabled="loading" :title="t('Latest output')" :aria-label="t('Latest output')" @click="resetDetail"><IconTablerArrowUp /></button>
+      <button type="button" :disabled="copying || !canCopyFull" :title="copied ? t('Copied') : t('Copy full output')" :aria-label="copied ? t('Copied') : t('Copy full output')" @click="copyFullOutput"><IconTablerCopy /></button>
     </div>
     <p v-if="error" class="command-output-error" role="status">{{ error }}</p>
-    <pre class="cmd-output" :class="{ 'cmd-output-condensed': condensed }" v-text="text || '(no output)'" />
+    <pre class="cmd-output" :class="{ 'cmd-output-condensed': condensed }" v-text="text || (preview?.status === 'inProgress' ? t('Waiting for output…') : t('No output'))" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { t } from '../../composables/useUiLanguage'
 import type { ThreadHistorySource, UiMessage } from '../../types/codex'
 import { getThreadCommandOutputPage, getThreadResourceSource } from '../../api/codexGateway'
 import { MAX_COMMAND_OUTPUT_CHARS, commandOutputPage, limitCommandExecutionOutput } from '../../commandOutput'
@@ -113,14 +114,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.command-output-detail { min-width: 0; background: #18181b; color: #e4e4e7; }
+.command-output-detail { min-width: 0; color: var(--cmd-ink); }
 .command-output-tools { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-height: 30px; padding: 2px 6px; }
-.command-output-range { margin-right: auto; font-size: 11px; color: #a1a1aa; }
-.command-output-tools button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 4px; color: #d4d4d8; }
-.command-output-tools button:hover { background: #3f3f46; }
+.command-output-range { margin-right: auto; font-size: 11px; color: var(--cmd-muted); }
+.command-output-tools button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 4px; color: var(--cmd-muted); }
+.command-output-tools button:hover { background: var(--cmd-surface); }
 .command-output-tools button:disabled { opacity: 0.4; }
 .command-output-tools svg { width: 16px; height: 16px; }
-.command-output-error { padding: 4px 12px; color: #fda4af; font-size: 12px; }
+.command-output-error { padding: 4px 12px; color: var(--cmd-error); font-size: 12px; }
 .cmd-output { margin: 0; padding: 8px 12px; font: 12px/1.5 monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; }
 .cmd-output-condensed { max-height: 144px; }
+:global(.cmd-dialog .cmd-output) { max-height: 60dvh; }
 </style>

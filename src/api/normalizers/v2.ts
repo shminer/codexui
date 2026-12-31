@@ -495,22 +495,9 @@ function toUiMessages(item: ThreadItem): UiMessage[] {
     return plan ? [plan] : []
   }
 
-  if (item.type === 'commandExecution') {
-    const raw = item as Record<string, unknown>
-    const status = normalizeCommandStatus(raw.status)
-    const cmd = typeof raw.command === 'string' ? raw.command : ''
-    const cwd = typeof raw.cwd === 'string' ? raw.cwd : null
-    const aggregatedOutput = typeof raw.aggregatedOutput === 'string' ? raw.aggregatedOutput : ''
-    const exitCode = typeof raw.exitCode === 'number' ? raw.exitCode : null
-    return [
-      {
-        id: item.id,
-        role: 'system' as const,
-        text: cmd,
-        messageType: 'commandExecution',
-        commandExecution: { command: cmd, cwd, status, aggregatedOutput, exitCode },
-      },
-    ]
+  if (item.type === 'commandExecution' || item.type === 'mcpToolCall') {
+    const message = toUiCommand(item)
+    return message ? [message] : []
   }
 
   if (item.type === 'fileChange') {
@@ -532,6 +519,46 @@ function toUiMessages(item: ThreadItem): UiMessage[] {
   }
 
   return []
+}
+
+export function toUiCommand(item: Record<string, unknown>, started = false): UiMessage | null {
+  if (typeof item.id !== 'string' || !item.id) return null
+  const status = started ? 'inProgress' : normalizeCommandStatus(item.status)
+  let commandExecution: CommandExecutionData
+  if (item.type === 'mcpToolCall') {
+    if (typeof item.server !== 'string' || !item.server) return null
+    const args = item.arguments as Record<string, unknown> | null
+    const read = item.tool === 'read_file'
+    if (!read && item.tool !== 'start_process' && item.tool !== 'execute_command') return null
+    const command = read ? args?.path : args?.command
+    if (typeof command !== 'string' || !command) return null
+    const result = item.result as { content?: unknown } | null
+    const error = item.error as { message?: unknown } | null
+    const content = Array.isArray(result?.content) ? result.content : []
+    commandExecution = {
+      command, cwd: null, status, exitCode: null,
+      integration: item.server.replace(/[-_]+/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase()),
+      readFile: read ? getPathLeafName(command) : undefined,
+      aggregatedOutput: typeof error?.message === 'string' ? error.message : content
+        .filter(block => block?.type === 'text' && typeof block.text === 'string')
+        .map(block => block.text).join('\n'),
+    }
+  } else if (item.type === 'commandExecution') {
+    commandExecution = {
+      command: typeof item.command === 'string' ? item.command : '',
+      cwd: typeof item.cwd === 'string' ? item.cwd : null,
+      status,
+      aggregatedOutput: typeof item.aggregatedOutput === 'string' ? item.aggregatedOutput : '',
+      exitCode: typeof item.exitCode === 'number' ? item.exitCode : null,
+      outputTruncated: item.outputTruncated === true || undefined,
+      outputOffset: typeof item.outputOffset === 'number' ? item.outputOffset : undefined,
+      outputTotalLength: typeof item.outputTotalLength === 'number' ? item.outputTotalLength : undefined,
+    }
+  } else return null
+  if (typeof item.durationMs === 'number' && Number.isFinite(item.durationMs) && item.durationMs >= 0) {
+    commandExecution.durationMs = item.durationMs
+  }
+  return { id: item.id, role: 'system', text: commandExecution.command, messageType: 'commandExecution', commandExecution }
 }
 
 function normalizeCommandStatus(value: unknown): CommandExecutionData['status'] {
