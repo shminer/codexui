@@ -4,10 +4,19 @@ import { applyQueueEdit, groupSideTurns } from './sideHistory'
 it('lets only one tab dequeue after the same completed turn', () => {
   const record = { session: { queue: ['first', 'second'] } }
   const take = (items: string[]) => Boolean(items.shift())
-  expect(applyQueueEdit(record, take, 'one')).toBe(true)
-  expect(applyQueueEdit(record, take, 'one')).toBe(false)
+  expect(applyQueueEdit(record, take, { afterTurn: 'one' })).toBe(true)
+  expect(applyQueueEdit(record, take, { afterTurn: 'one' })).toBe(false)
   expect(record.session.queue).toEqual(['second'])
-  expect(applyQueueEdit(record, take, 'two')).toBe(true)
+  expect(applyQueueEdit(record, take, { afterTurn: 'two' })).toBe(true)
+})
+
+it('moves a queued message into the draft only for the tab that claims it', () => {
+  const record = { session: { queue: ['first'] } }
+  const take = (items: string[]) => Boolean(items.shift())
+  const draft = { text: 'first', skills: [], imageUrls: [], fileAttachments: [] }
+  expect(applyQueueEdit(record, take, { draft })).toBe(true)
+  expect(applyQueueEdit(record, take, { draft: { ...draft, text: 'stale' } })).toBe(false)
+  expect(record.session).toEqual({ queue: [], draft })
 })
 
 it('keeps per-turn positions without saving derived summaries or unconfirmed rows', () => {

@@ -3218,20 +3218,20 @@ function onSteerFirstSideConversationQueuedMessage(): void {
   if (message) steerSideConversationQueuedMessage(message.id)
 }
 
-function onEditSideConversationQueuedMessage(messageId: string): void {
+async function onEditSideConversationQueuedMessage(messageId: string): Promise<void> {
   const queueIndex = sideConversationQueuedMessages.value.findIndex((item) => item.id === messageId)
   const message = sideConversationQueuedMessages.value[queueIndex]
   const composer = sideConversationRef.value
   if (!message || !composer) return
   if (composer.hasUnsavedDraft() && !window.confirm('Replace the current draft with this queued message for editing?')) return
-  editingSideConversationQueuedMessageState.value = { threadId: sideConversationThreadId.value, queueIndex }
-  composer.hydrateDraft({
-    text: message.text,
-    imageUrls: [...message.imageUrls],
-    fileAttachments: message.fileAttachments.map((file) => ({ ...file })),
-    skills: message.skills.map((skill) => ({ ...skill })),
-  })
-  removeSideConversationQueuedMessage(messageId)
+  const threadId = sideConversationThreadId.value
+  const originalDraft = sideDraft.value
+  const { text, imageUrls, fileAttachments, skills } = message
+  const draft = { text, imageUrls, fileAttachments, skills }
+  const claimed = await removeSideConversationQueuedMessage(messageId, { draft })
+  if (!claimed || threadId !== sideConversationThreadId.value || composer !== sideConversationRef.value || originalDraft !== sideDraft.value) return
+  editingSideConversationQueuedMessageState.value = { threadId, queueIndex }
+  composer.hydrateDraft(draft)
 }
 
 function onReorderSideConversationQueuedMessage(payload: { draggedId: string; targetId: string }): void {

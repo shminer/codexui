@@ -2027,6 +2027,14 @@ watch(
   { immediate: true },
 )
 
+// A clear in another tab can leave the placeholder thread ID unchanged.
+watch(() => props.initialDraft, (draft, previous) => {
+  if (!draft && previous && !props.persistDraft) {
+    clearDraftState()
+    lastSyncedDraft = currentDraft.value
+  }
+})
+
 watch(currentDraft, syncDraft)
 
 watch(draft, queueComposerOverflowMeasurement)

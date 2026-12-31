@@ -2577,6 +2577,26 @@ describe('live error overlay', () => {
 })
 
 describe('side conversation lifecycle', () => {
+  it('does not deliver a delayed first message to a replacement side thread under the same parent', async () => {
+    const { state } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    await state.clearSideConversation()
+    let finish!: () => void
+    gatewayMocks.startSideConversation.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ threadId: 'old-side' })
+    }))
+    const pending = state.sendSideConversationMessage('old message')
+    await flushMicrotasks()
+    state.primeSelectedThread('thread-2')
+    state.primeSelectedThread('thread-1')
+    gatewayMocks.startSideConversation.mockResolvedValueOnce({ threadId: 'replacement' })
+    await state.openSideConversation('thread-1')
+    finish()
+    await pending
+    expect(state.sideConversationThreadId.value).toBe('replacement')
+    expect(gatewayMocks.startThreadTurn).not.toHaveBeenCalled()
+  })
+
   it('keeps a first message available for retry if the cleared side context cannot start', async () => {
     const { state } = await setupTurnLifecycleNotificationState('thread-1')
     await state.openSideConversation('thread-1')

@@ -1,5 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
-import { groupSideTurns, useSideHistory, type SideSession } from './sideHistory'
+import { groupSideTurns, useSideHistory, type SideQueueClaim, type SideSession } from './sideHistory'
 import { useAsyncQuestions } from './useAsyncQuestions'
 import { LiveItemOrder } from './liveItemOrder'
 import {
@@ -7382,6 +7382,10 @@ export function useDesktopState() {
   }
 
   function saveSideConversation(): void {
+    persistSideConversation(sideDraft.value)
+  }
+
+  function persistSideConversation(draft: SideSession<QueuedMessage>['draft']): void {
     clearTimeout(sideSaveTimer)
     sideSaveTimer = undefined
     const threadId = sideConversationThreadId.value
@@ -7393,7 +7397,7 @@ export function useDesktopState() {
       threadId, started: sideSessionStarted, firstTurnIndex: sideConversationFirstTurnIndex,
       queue: sideConversationQueuedMessages.value, model: sideConversationModelId.value,
       effort: sideConversationReasoningEffort.value, mode: sideConversationCollaborationMode.value,
-      draft: sideDraft.value,
+      draft,
     }, changed ? liveOrder.merge(threadId, persistedMessagesByThreadId.value[threadId] ?? [], getAllLiveMessagesForThread(threadId)) : undefined,
     id => turnIndexByTurnIdByThreadId.value[threadId]?.[id])
   }
@@ -7594,9 +7598,12 @@ export function useDesktopState() {
     if (!isSideConversationOpen.value || isSideConversationOpening.value || sideContextExpired.value) return
     if (!nextText && !imageUrls.length && !fileAttachments.length) return
     if (!sideConversationThreadId.value) {
-      const parent = sideConversationParentThreadId.value
-      await restartSideContext()
-      if (parent !== sideConversationParentThreadId.value || isSideConversationOpening.value) return
+      // Keep the first message in the original session until its thread is established.
+      persistSideConversation({ text, imageUrls, skills, fileAttachments })
+      const opening = restartSideContext()
+      const openingEpoch = sideConversationEpoch
+      await opening
+      if (openingEpoch !== sideConversationEpoch) return
     }
     const threadId = sideConversationThreadId.value
     const sendEpoch = sideConversationEpoch
@@ -7740,13 +7747,15 @@ export function useDesktopState() {
     }
   }
 
-  function removeSideConversationQueuedMessage(messageId: string, claim?: { afterTurn?: string }) {
+  function removeSideConversationQueuedMessage(messageId: string, claim?: SideQueueClaim) {
+    const originalDraft = sideDraft.value
     return sideHistory.editQueue(queue => {
+      if (claim?.draft && originalDraft !== sideDraft.value) return false
       const index = queue.findIndex(item => item.id === messageId)
       if (index < 0 || (claim?.afterTurn && index !== 0)) return false
       queue.splice(index, 1)
       return true
-    }, claim?.afterTurn, Boolean(claim))
+    }, claim)
   }
 
   function reorderSideConversationQueuedMessage(draggedId: string, targetId: string): void {

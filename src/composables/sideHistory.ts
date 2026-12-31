@@ -13,12 +13,19 @@ export type SideSession<Q> = {
   draft?: { text: string; imageUrls: string[]; skills: { name: string; path: string }[]; fileAttachments: { label: string; path: string; fsPath: string }[] }
 }
 type StoredTurn = { order: IDBValidKey[]; rows: UiMessage[] }
+export type SideQueueClaim = { afterTurn?: string; draft?: SideSession<unknown>['draft'] }
 const pageSize = 10
 
-export function applyQueueEdit<Q>(record: { session: { queue: Q[] }; claimedAfter?: string }, edit: (items: Q[]) => boolean, afterTurn?: string) {
+export function applyQueueEdit<Q>(
+  record: { session: Pick<SideSession<Q>, 'queue' | 'draft'>; claimedAfter?: string },
+  edit: (items: Q[]) => boolean,
+  claim?: SideQueueClaim,
+) {
+  const afterTurn = claim?.afterTurn
   if (afterTurn && record.claimedAfter === afterTurn) return false
   if (!edit(record.session.queue)) return false
   if (afterTurn) record.claimedAfter = afterTurn
+  if (claim?.draft) record.session.draft = claim.draft
   return true
 }
 
@@ -192,7 +199,7 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
   }
 
   // Apply the same edit to the latest stored queue. Only a committed removal may start a turn.
-  async function editQueue(edit: (items: Q[]) => boolean, afterTurn?: string, claim = false): Promise<boolean> {
+  async function editQueue(edit: (items: Q[]) => boolean, claim?: SideQueueClaim): Promise<boolean> {
     const local = [...queue.value]
     if (!edit(local)) return false
     if (!db || !scope) {
@@ -214,7 +221,7 @@ export function useSideHistory<Q>(mergeTurn: (saved: UiMessage[], current: UiMes
         const record = request.result
         if (!record?.session || record.generation !== version || record.session.started !== started) return
         if (claim && (scope !== key || generation !== version || started !== previousSession?.started)) return
-        if (!applyQueueEdit(record, edit, afterTurn)) return
+        if (!applyQueueEdit(record, edit, claim)) return
         sessions.put(JSON.parse(JSON.stringify(record)), key)
         applied = true
       }
