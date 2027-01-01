@@ -41,8 +41,8 @@
         @focusin="emit('terminalFocusChange', true)"
         @focusout="onTerminalFocusOut"
       />
-      <div class="thread-terminal-shortcuts" aria-label="Terminal shortcuts">
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('tab')">
+      <div class="thread-terminal-shortcuts" aria-label="Terminal shortcuts" @pointerdown.prevent @click="onShortcutClick">
+        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('tab')">
           Tab
         </button>
         <button
@@ -50,31 +50,30 @@
           type="button"
           :disabled="isTerminalInputUnavailable"
           :aria-pressed="ctrlShortcutArmed"
-          @pointerdown.prevent
           @click="toggleCtrlShortcut"
         >
           Ctrl
         </button>
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('escape')">
+        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('escape')">
           Esc
         </button>
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('pageUp')">
+        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageUp')">
           <IconTablerArrowUp class="size-4 md:hidden" /> PgUp
         </button>
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('pageDown')">
+        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageDown')">
           <IconTablerArrowUp class="size-4 rotate-180 md:hidden" /> PgDn
         </button>
         <div class="thread-terminal-arrows">
-          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow left" title="Arrow left" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowLeft')">
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow left" title="Arrow left" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('arrowLeft')">
             <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-left" />
           </button>
-          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow up" title="Arrow up" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowUp')">
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow up" title="Arrow up" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('arrowUp')">
             <IconTablerArrowUp class="thread-terminal-shortcut-arrow" />
           </button>
-          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow down" title="Arrow down" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowDown')">
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow down" title="Arrow down" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('arrowDown')">
             <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-down" />
           </button>
-          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow right" title="Arrow right" :disabled="isTerminalInputUnavailable" @pointerdown.prevent @click="onVirtualTerminalKey('arrowRight')">
+          <button class="thread-terminal-shortcut thread-terminal-shortcut-icon" type="button" aria-label="Arrow right" title="Arrow right" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('arrowRight')">
             <IconTablerArrowUp class="thread-terminal-shortcut-arrow thread-terminal-shortcut-arrow-right" />
           </button>
         </div>
@@ -501,10 +500,17 @@ function onHideTerminal(): void {
   emit('hide')
 }
 
+function onShortcutClick(event: MouseEvent): void {
+  if (!(event.target instanceof Element) || !event.target.closest('button:enabled')) return
+  // Focusing xterm's textarea after a tap opens the on-screen keyboard.
+  const pointer = 'pointerType' in event && event.pointerType
+  const focus = pointer ? pointer === 'mouse' : event.detail === 0 || window.matchMedia('(pointer: fine)').matches
+  if (focus) terminal?.focus()
+}
+
 function toggleCtrlShortcut(): void {
   if (isTerminalInputUnavailable.value) return
   ctrlShortcutArmed.value = !ctrlShortcutArmed.value
-  terminal?.focus()
 }
 
 function onVirtualTerminalKey(key: TerminalVirtualKey): void {
@@ -518,7 +524,6 @@ function onVirtualTerminalKey(key: TerminalVirtualKey): void {
     ctrlShortcutArmed.value = false
   }
   const data = terminalVirtualKeyInput(key, false)
-  terminal?.focus()
   sendTerminalInput(data, t('Terminal input failed'))
 }
 

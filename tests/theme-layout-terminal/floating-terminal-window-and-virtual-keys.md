@@ -2,7 +2,12 @@
 
 在明暗主题下分别使用 320px、375px 和桌面宽度，打开终端并拖到最窄。手机端首行应为 Tab、Ctrl、Esc、PgUp、PgDn，第二行放四个方向键，按钮不遮挡缩放手柄。桌面保持原排布。完成后关闭测试终端。
 
-手机翻页复查：准备多屏终端输出，隐藏键盘后轻触 PgUp、PgDn，应在本地翻页且键盘不弹出。备用缓冲区程序及先按 Ctrl 再翻页时应收到原生按键。检查 320px 下按钮不与右下角手柄重叠，退出测试终端。
+手机和平板键盘复查
+
+1. 在 375×812、768×1024 触屏设备上打开有多屏输出的终端，收起键盘。依次轻触 PgUp、PgDn 和四个方向键。输入框不应被重新聚焦，键盘保持收起。
+2. 375px 普通缓冲区上下翻页只滚动本地内容。切换到备用缓冲区、先按 Ctrl 再翻页，或使用 768px 平板时，每次翻页只发送一次原生按键。方向键每次只发送一个对应序列。
+3. 直接轻触终端正文应能唤起键盘，再按方向键应保持已有输入焦点。桌面鼠标点击快捷键后可继续使用物理键盘输入。
+4. 在明暗主题下复查，退出测试程序并关闭测试终端。
 
 #### Feature/Change Name
 The integrated Bash terminal is a draggable, resizable floating window on desktop and mobile, with a bottom shortcut row for common terminal control keys.
@@ -36,7 +41,7 @@ The integrated Bash terminal is a draggable, resizable floating window on deskto
 - The top horizontal grip and bottom-right resize handle work continuously with mouse and touch without activating terminal tabs or header actions accidentally.
 - Window geometry never extends beyond the visible viewport after dragging, resizing, orientation changes, pinch zoom, visual-viewport offsets, or virtual-keyboard changes.
 - The xterm grid fits its visible host and reports only changed column or row dimensions to the active PTY.
-- Tab, Esc, PgUp, PgDn, and all four direction controls send one input each to the active session.
+- Tab, Esc, and all four direction controls send one input each to the active session. PgUp and PgDn scroll locally on narrow normal-buffer terminals unless Ctrl is armed. Otherwise they send one input each.
 - Vim handles its terminal mode query without an xterm parser error, accepts input, and exits normally.
 - Ctrl applies only to the next physical keyboard key, then resets; physical keyboard Ctrl combinations remain native xterm input.
 - Existing New, Hide, Close, tab switching, quick commands, terminal output, and error handling remain usable.

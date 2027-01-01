@@ -2,6 +2,15 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
 describe('ThreadTerminalPanel floating terminal wiring', () => {
+  it('handles focus once for all shortcuts and keeps touch navigation away from the input', async () => {
+    const source = await readFile(new URL('./ThreadTerminalPanel.vue', import.meta.url), 'utf8')
+    expect(source).toMatch(/class="thread-terminal-shortcuts"[^>]*@pointerdown.prevent @click="onShortcutClick"/u)
+    expect(source).toContain("pointer ? pointer === 'mouse' : event.detail === 0")
+    const handlers = source.slice(source.indexOf('function toggleCtrlShortcut('), source.indexOf('function sendTerminalInput('))
+    expect(handlers).toContain('function onVirtualTerminalKey(')
+    expect(handlers).not.toContain('.focus(')
+  })
+
   it('keeps the terminal draggable, resizable, and equipped with one-shot shortcuts', async () => {
     const source = await readFile(new URL('./ThreadTerminalPanel.vue', import.meta.url), 'utf8')
 
