@@ -2,12 +2,14 @@ import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
 describe('ThreadTerminalPanel floating terminal wiring', () => {
-  it('handles focus once for all shortcuts and keeps touch navigation away from the input', async () => {
+  it('does not focus the terminal on shortcut clicks and scrolls normal history at every width', async () => {
     const source = await readFile(new URL('./ThreadTerminalPanel.vue', import.meta.url), 'utf8')
-    expect(source).toMatch(/class="thread-terminal-shortcuts"[^>]*@pointerdown.prevent @click="onShortcutClick"/u)
-    expect(source).toContain("pointer ? pointer === 'mouse' : event.detail === 0")
-    const handlers = source.slice(source.indexOf('function toggleCtrlShortcut('), source.indexOf('function sendTerminalInput('))
+    expect(source).toMatch(/class="thread-terminal-shortcuts"[^>]*@pointerdown.prevent>/u)
+    expect(source).toContain('@touchmove="onTerminalTouchMove"')
+    const handlers = source.slice(source.indexOf('function onTerminalTouchStart('), source.indexOf('function sendTerminalInput('))
     expect(handlers).toContain('function onVirtualTerminalKey(')
+    expect(handlers).toContain('terminal.scrollLines(lines)')
+    expect(handlers).not.toContain('window.innerWidth')
     expect(handlers).not.toContain('.focus(')
   })
 
@@ -27,7 +29,7 @@ describe('ThreadTerminalPanel floating terminal wiring', () => {
     expect(source).toContain('ctrlShortcutArmed.value = false')
     expect(source).toContain('terminalCtrlKeyboardInput(data)')
     expect(source).toContain('terminalVirtualKeyInput(key, false)')
-    expect(source).toContain("terminal.buffer.active.type === 'normal' && !ctrlShortcutArmed.value")
+    expect(source).toContain("terminal?.buffer.active.type === 'normal' && !ctrlShortcutArmed.value")
     expect(source).toContain("terminal.scrollPages(key === 'pageUp' ? -1 : 1)")
     expect(source).toContain('lastResizedTerminalGrid')
     expect(source).toContain('setPointerCapture(event.pointerId)')

@@ -37,11 +37,12 @@
       <div
         ref="terminalHostRef"
         class="thread-terminal-host"
-        @pointerdown="emit('terminalFocusChange', true)"
+        @touchstart.passive="onTerminalTouchStart"
+        @touchmove="onTerminalTouchMove"
         @focusin="emit('terminalFocusChange', true)"
         @focusout="onTerminalFocusOut"
       />
-      <div class="thread-terminal-shortcuts" aria-label="Terminal shortcuts" @pointerdown.prevent @click="onShortcutClick">
+      <div class="thread-terminal-shortcuts" aria-label="Terminal shortcuts" @pointerdown.prevent>
         <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('tab')">
           Tab
         </button>
@@ -50,17 +51,17 @@
           type="button"
           :disabled="isTerminalInputUnavailable"
           :aria-pressed="ctrlShortcutArmed"
-          @click="toggleCtrlShortcut"
+          @click="ctrlShortcutArmed = !ctrlShortcutArmed"
         >
           Ctrl
         </button>
         <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('escape')">
           Esc
         </button>
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageUp')">
+        <button class="thread-terminal-shortcut" type="button" aria-label="Page Up" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageUp')">
           <IconTablerArrowUp class="size-4 md:hidden" /> PgUp
         </button>
-        <button class="thread-terminal-shortcut" type="button" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageDown')">
+        <button class="thread-terminal-shortcut" type="button" aria-label="Page Down" :disabled="isTerminalInputUnavailable" @click="onVirtualTerminalKey('pageDown')">
           <IconTablerArrowUp class="size-4 rotate-180 md:hidden" /> PgDn
         </button>
         <div class="thread-terminal-arrows">
@@ -500,23 +501,27 @@ function onHideTerminal(): void {
   emit('hide')
 }
 
-function onShortcutClick(event: MouseEvent): void {
-  if (!(event.target instanceof Element) || !event.target.closest('button:enabled')) return
-  // Focusing xterm's textarea after a tap opens the on-screen keyboard.
-  const pointer = 'pointerType' in event && event.pointerType
-  const focus = pointer ? pointer === 'mouse' : event.detail === 0 || window.matchMedia('(pointer: fine)').matches
-  if (focus) terminal?.focus()
+let scrollTouch: { y: number; rowHeight: number } | undefined
+
+function onTerminalTouchStart(event: TouchEvent): void {
+  const height = terminal?.element?.clientHeight
+  scrollTouch = terminal && height && event.touches.length === 1
+    ? { y: event.touches[0].clientY, rowHeight: height / terminal.rows }
+    : undefined
 }
 
-function toggleCtrlShortcut(): void {
-  if (isTerminalInputUnavailable.value) return
-  ctrlShortcutArmed.value = !ctrlShortcutArmed.value
+function onTerminalTouchMove(event: TouchEvent): void {
+  if (!scrollTouch || terminal?.buffer.active.type !== 'normal') return
+  const lines = Math.trunc((scrollTouch.y - event.touches[0].clientY) / scrollTouch.rowHeight)
+  if (!lines) return
+  event.preventDefault()
+  terminal.scrollLines(lines)
+  scrollTouch.y -= lines * scrollTouch.rowHeight
 }
 
 function onVirtualTerminalKey(key: TerminalVirtualKey): void {
-  if (isTerminalInputUnavailable.value) return
-  if (terminal && (key === 'pageUp' || key === 'pageDown') && window.innerWidth < 768) {
-    if (terminal.buffer.active.type === 'normal' && !ctrlShortcutArmed.value) {
+  if (key === 'pageUp' || key === 'pageDown') {
+    if (terminal?.buffer.active.type === 'normal' && !ctrlShortcutArmed.value) {
       terminal.scrollPages(key === 'pageUp' ? -1 : 1)
       return
     }
@@ -948,6 +953,7 @@ function readString(value: unknown): string {
 
 .thread-terminal-host {
   @apply min-h-0 w-full flex-1 overflow-hidden px-2 py-2;
+  touch-action: pan-x pinch-zoom;
 }
 
 .thread-terminal-host :deep(.xterm) {
