@@ -21,6 +21,8 @@ const zhCN: Record<string, string> = {
   'Running': '运行中',
   'Command': '命令',
   'Ran {command}': '已运行 {command}',
+  'Ran {count} commands': '已运行 {count} 条命令',
+  'Issues: {count}': '{count} 条异常',
   'Running {command}': '正在运行 {command}',
   'Reading {file}': '正在读取 {file}',
   'Ran a command with the {name} integration': '已使用 {name} 集成已运行一条命令',

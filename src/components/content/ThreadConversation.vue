@@ -67,7 +67,7 @@
         class="conversation-item"
         role="listitem"
         :class="{ 'is-search-target': message.id === searchTargetId }"
-        :data-message-id="message.id"
+        :data-message-id="item.id"
         :data-role="message.role"
         :data-message-type="message.messageType || ''"
       >
@@ -75,7 +75,16 @@
           <span>{{ message.text }}</span>
           <time v-if="formatMessageDateTime(message.createdAtIso)" :datetime="message.createdAtIso">{{ formatMessageDateTime(message.createdAtIso) }}</time>
         </div>
-        <div v-else-if="isCommandMessage(message)" class="message-row" data-role="system">
+        <div v-else-if="item.group" class="message-row" data-role="system">
+          <button type="button" class="command-group" :aria-expanded="expandedCommandGroups.has(message.id)"
+            @click="toggleCommandGroup(message.id)">
+            <SquareTerminal :size="14" :stroke-width="1.6" aria-hidden="true" />
+            {{ t('Ran {count} commands', { count: item.group.count }) }}
+            <span v-if="item.group.errors" class="text-[var(--cmd-error)]">{{ t('Issues: {count}', { count: item.group.errors }) }}</span>
+            <IconTablerChevronRight class="command-group-arrow" />
+          </button>
+        </div>
+        <div v-else-if="isCommandMessage(message)" class="message-row" :class="{ 'command-child': item.nested }" data-role="system">
           <div class="message-stack" data-role="system">
             <CommandRow
               :key="message.id"
@@ -706,8 +715,11 @@ import { copyTextToClipboard } from '../../utils/clipboard'
 import { createMessageCopyController, isCopyableUserMessage } from './messageCopyController'
 import {
   historyScrollDirection,
+  buildConversationRows,
+  type TimelineRow,
   filterRenderableThreadMessages,
 } from './threadConversationWindow'
+import { SquareTerminal } from '@lucide/vue'
 import { BoundedRenderCache } from './boundedRenderCache'
 import type { Token as MessageBlock } from 'marked'
 import { parseMessageBlocks } from './messageMarkdown'
@@ -728,6 +740,7 @@ import IconTablerX from '../icons/IconTablerX.vue'
 type HighlightJsModule = (typeof import('highlight.js/lib/common'))['default']
 
 const expandedCommandIds = ref<Set<string>>(new Set())
+const expandedCommandGroups = ref(new Set<string>())
 const expandedFileChangeSummaryIds = ref<Set<string>>(new Set())
 const COMMAND_PAGE_SIZE = 30
 const commandPageStarts = ref(new Map<string, number | null>())
@@ -889,6 +902,18 @@ function planStepStatusIcon(status: UiPlanStep['status']): string {
   }
 }
 
+async function toggleCommandGroup(id: string): Promise<void> {
+  // Let the user read from the top of an expanded group instead of jumping to its last row.
+  if (autoFollowOutput.value) {
+    autoFollowOutput.value = false
+    resumeFollowOnBottom = true
+  }
+  if (!expandedCommandGroups.value.delete(id)) expandedCommandGroups.value.add(id)
+  await nextTick()
+  updateConversationBottom()
+  if (!searchTargetId.value) resumeFollowingAtBottom()
+}
+
 function toggleCommandExpand(message: UiMessage): void {
   const expanded = expandedCommandIds.value
   if (expanded.has(message.id)) expanded.delete(message.id)
@@ -1022,7 +1047,6 @@ const emit = defineEmits<{
   readingHistoryChange: [reading: boolean]
 }>()
 
-type TimelineRow = { id: string; message: UiMessage | null }
 const scrollerRef = ref<(Pick<DynamicScrollerExposed<TimelineRow>, 'scrollToItem'> & { $el: HTMLElement }) | null>(null)
 const conversationListRef = computed(() => scrollerRef.value?.$el ?? null)
 const scrollerGeneration = ref(0)
@@ -1464,7 +1488,7 @@ const renderableMessages = computed(() => {
 const hasRunningCommandLabel = computed(() => props.liveOverlay?.activityLabel === 'Running command'
   && renderableMessages.value.some(({ commandExecution }) => commandExecution?.status === 'inProgress'))
 const timeline = computed<TimelineRow[]>(() => {
-  const rows: TimelineRow[] = renderableMessages.value.map((message) => ({ id: message.id, message }))
+  const rows = buildConversationRows(renderableMessages.value, expandedCommandGroups.value, searchTargetId.value)
   if (!props.liveOverlay) return rows
   if (hasRunningCommandLabel.value && !props.liveOverlay.reasoningText && !props.liveOverlay.errorText) return rows
   const steeringIndex = props.liveOverlay.turnId ? rows.findIndex(({ message }) => message?.turnId === props.liveOverlay?.turnId
@@ -2638,9 +2662,10 @@ watch(
   async (next) => {
     if (props.isLoading) return
 
-    if (expandedCommandIds.value.size || commandPageStarts.value.size) {
+    if (expandedCommandIds.value.size || expandedCommandGroups.value.size || commandPageStarts.value.size) {
       const ids = new Set(next.map(message => message.id))
       expandedCommandIds.value = pruneCommandIdSet(expandedCommandIds.value, ids)
+      expandedCommandGroups.value = pruneCommandIdSet(expandedCommandGroups.value, ids)
       for (const id of commandPageStarts.value.keys()) {
         if (!ids.has(id)) commandPageStarts.value.delete(id)
       }
@@ -2717,6 +2742,7 @@ watch(
     scrollerGeneration.value += 1
     clearRenderCaches()
     expandedCommandIds.value = new Set()
+    expandedCommandGroups.value.clear()
     expandedFileChangeSummaryIds.value = new Set()
     commandPageStarts.value.clear()
     closeDiffViewer()
@@ -3557,6 +3583,20 @@ onBeforeUnmount(() => {
 .icon-svg {
   @apply w-5 h-5;
 }
+
+.command-group {
+  @apply flex min-h-9 items-center gap-2 text-left hover:text-[var(--cmd-ink)];
+}
+
+.command-group-arrow { width: 14px; height: 14px; }
+.command-group[aria-expanded="true"] .command-group-arrow { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .command-group-arrow { transition: transform 160ms; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .command-group { min-height: 28px; }
+}
+.command-child { padding-inline-start: 22px; }
 
 .cmd-row {
   @apply w-full flex items-center gap-2 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 cursor-pointer transition text-left hover:bg-zinc-100;

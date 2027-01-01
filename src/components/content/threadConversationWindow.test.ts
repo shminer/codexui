@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { filterRenderableThreadMessages, historyScrollDirection } from './threadConversationWindow'
+import { buildConversationRows, filterRenderableThreadMessages, historyScrollDirection } from './threadConversationWindow'
+import type { UiMessage } from '../../types/codex'
+
+const command = (id: string, turnId = 't', status: NonNullable<UiMessage['commandExecution']>['status'] = 'completed', integration?: string): UiMessage => ({
+  id, turnId, role: 'system', messageType: 'commandExecution', text: id,
+  commandExecution: { command: id, status, integration, cwd: null, aggregatedOutput: '', exitCode: 0 },
+})
+
+describe('command groups', () => {
+  it('only groups adjacent finished commands from a single turn and exposes errors', () => {
+    const rows = buildConversationRows([command('a'), command('b', 't', 'failed'), command('c', 't', 'inProgress'),
+      command('d'), command('e', 't', 'completed', 'tool'), command('f'), command('g', 'other')], new Set(), '')
+    expect(rows.map(row => row.id)).toEqual(['commands:a', 'c', 'd', 'e', 'f', 'g'])
+    expect(rows[0].group).toEqual({ count: 2, errors: 1 })
+  })
+
+  it('keeps child IDs stable when expanded and a search target accessible when collapsed', () => {
+    const items = [command('a'), command('b'), command('c')]
+    expect(buildConversationRows(items, new Set(['a']), '').map(row => row.id)).toEqual(['commands:a', 'a', 'b', 'c'])
+    expect(buildConversationRows(items, new Set(), 'b').map(row => row.id)).toEqual(['a', 'b', 'c'])
+  })
+})
 
 describe('thread conversation list helpers', () => {
   it('paginates only toward the edge the reader is moving to', () => {

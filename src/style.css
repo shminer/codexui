@@ -1098,6 +1098,7 @@
 }
 
 .cmd-activity,
+.command-group,
 .worked-separator-text {
   font-size: 0.8125rem;
   line-height: 1.25rem;
