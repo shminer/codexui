@@ -1515,8 +1515,6 @@ const {
   manualModelsError,
   availableModelReasoningEfforts,
   selectedCollaborationMode,
-  selectedModelId,
-  selectedReasoningEffort,
   selectedSpeedMode,
   codexCliMissingError,
   installedSkills,
@@ -1580,10 +1578,10 @@ const {
   setSelectedThreadGoalStatus,
   reloadSelectedThreadGoal,
   clearSelectedThreadGoal,
-  readModelIdForThread,
+  readModelSelection,
   setSelectedModelIdForThread,
 
-  setSelectedReasoningEffort,
+  setSelectedReasoningEffortForThread,
   updateSelectedSpeedMode,
   respondToPendingServerRequest,
   renameProject,
@@ -1894,7 +1892,9 @@ const latestUserTurnId = computed(() => {
 })
 const liveOverlay = computed(() => selectedLiveOverlay.value)
 const composerThreadContextId = computed(() => (isHomeRoute.value ? '__new-thread__' : selectedThreadId.value))
-const composerSelectedModelId = computed(() => readModelIdForThread(composerThreadContextId.value))
+const composerSelection = computed(() => readModelSelection(composerThreadContextId.value))
+const composerSelectedModelId = computed(() => composerSelection.value.model)
+const selectedReasoningEffort = computed(() => composerSelection.value.effort)
 const composerSupportedReasoningEfforts = computed(() =>
   availableModelReasoningEfforts.value[composerSelectedModelId.value] ?? [],
 )
@@ -3619,11 +3619,7 @@ function onSteerFirstQueuedMessage(): void {
 function onOpenSideConversation(): void {
   const parentThreadId = selectedThreadId.value.trim()
   if (!parentThreadId) return
-  void openSideConversation(
-    parentThreadId,
-    composerSelectedModelId.value,
-    selectedReasoningEffort.value || undefined,
-  )
+  void openSideConversation(parentThreadId)
 }
 
 function onEditQueuedMessage(messageId: string): void {
@@ -4359,7 +4355,7 @@ function onSelectModel(modelId: string): void {
 }
 
 function onSelectReasoningEffort(effort: ReasoningEffort | ''): void {
-  setSelectedReasoningEffort(effort)
+  setSelectedReasoningEffortForThread(composerThreadContextId.value, effort)
 }
 
 function onSelectSpeedMode(mode: SpeedMode): void {

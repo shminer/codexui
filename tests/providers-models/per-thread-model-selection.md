@@ -35,3 +35,11 @@
 #### Rollback/Cleanup
 - Reset each tested thread back to its original model selection if you changed an existing conversation for the test.
 - The automated check closes its isolated contexts. Reports and screenshots remain under ignored `output/playwright/`; leave the verification server running.
+
+### 跨会话默认模型和思考强度
+
+- 准备一个无本地偏好的测试账号，配置模型 A 和 High。让目录推荐 B，A 的支持列表依次为 Low、High，目录默认值为 Low。
+- 在浅色和深色下分别打开首页、没有保存选择的旧会话及其侧边会话。三处都应显示 A 和 High。发送首条消息，核对请求中的模型和强度与显示一致。
+- 清空测试配置中的模型和强度，让目录推荐 A 且不指定默认强度。刷新后应显示 A 和 High。让下一次目录请求返回空列表，确认选择没有消失。
+- 手动把侧边会话改成 Low，切走再返回，确认主会话仍显示 High。切换账号和提供商，确认没有沿用其他账号或提供商的推荐值。
+- 恢复测试配置、主题和原账号，清理临时会话。

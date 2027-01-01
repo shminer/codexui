@@ -3786,7 +3786,7 @@ describe('shared manual models', () => {
     await state.refreshAncillaryState()
     expect(state.availableModelIds.value).toContain('history-model')
     await state.removeManualModel('vendor/model')
-    expect(state.readModelIdForThread('')).toBe(remaining[0] || '')
+    expect(state.readModelIdForThread('')).toBe('auto-model')
     expect(state.selectedModelId.value).toBe('history-model')
     expect(state.readModelIdForThread('history')).toBe('history-model')
     state.stopPolling()
@@ -4271,7 +4271,7 @@ describe('provider model selection', () => {
     expect(state.availableModelIds.value).toEqual(providerChanged ? ['listed-model'] : ['listed-model', 'configured-only'])
   })
 
-  it('does not apply a new-chat Thinking default to an existing thread', async () => {
+  it('uses account defaults for an existing thread with no explicit selection, including on send', async () => {
     installTestWindow({
       'codex-web-local.selected-reasoning-effort-by-context.v1': JSON.stringify({
         '__new-thread-provider__::account-a::codex': 'ultra',
@@ -4304,7 +4304,8 @@ describe('provider model selection', () => {
     state.primeSelectedThread('existing-thread')
     await state.refreshAll({ includeSelectedThreadMessages: false, awaitAncillaryRefreshes: true })
 
-    expect(state.selectedReasoningEffort.value).toBe('high')
+    expect(state.selectedReasoningEffort.value).toBe('ultra')
+    expect(state.readModelIdForThread('existing-thread')).toBe('gpt-5.5')
     await state.updateSelectedSpeedMode('fast')
     await state.sendMessageToSelectedThread('question')
     expect(gatewayMocks.startThreadTurn).toHaveBeenLastCalledWith(
@@ -4312,12 +4313,63 @@ describe('provider model selection', () => {
       'question',
       [],
       'gpt-5.5',
-      'high',
+      'ultra',
       undefined,
       [],
       'default',
       'fast',
     )
+  })
+
+  it('resolves the same catalog defaults without pinning the first supported effort', async () => {
+    installTestWindow()
+    gatewayMocks.getCurrentModelConfig.mockResolvedValue({ model: '', providerId: '', reasoningEffort: '', speedMode: 'standard' })
+    let recommended = ''
+    gatewayMocks.getAvailableModelIds.mockImplementation(async ({ onModelCatalog }) => {
+      onModelCatalog([{ id: 'recommended', isDefault: true, defaultReasoningEffort: recommended, supportedReasoningEfforts: ['low', 'high', 'xhigh'] }])
+      return ['first', 'recommended']
+    })
+    const state = useDesktopState()
+    state.primeSelectedThread('existing')
+    await state.refreshAncillaryState()
+    expect(state.readModelSelection('existing')).toEqual({ model: 'recommended', effort: 'high' })
+    expect(state.readModelSelection('existing')).toEqual(state.readModelSelection('__new-thread__'))
+    gatewayMocks.getAvailableModelIds.mockResolvedValueOnce([])
+    await state.refreshAncillaryState()
+    expect(state.readModelSelection('existing')).toEqual({ model: 'recommended', effort: 'high' })
+    recommended = 'xhigh'
+    await state.refreshAncillaryState()
+    expect(state.selectedReasoningEffort.value).toBe('xhigh')
+    state.setSelectedReasoningEffort('low')
+    await state.refreshAncillaryState()
+    expect(state.selectedReasoningEffort.value).toBe('low')
+    expect(state.readModelSelection('').effort).toBe('xhigh')
+  })
+
+  it('keeps configured defaults above a low catalog recommendation in the main and side composers', async () => {
+    installTestWindow()
+    gatewayMocks.getCurrentModelConfig.mockResolvedValue({ model: 'configured', providerId: '', reasoningEffort: 'high', speedMode: 'standard' })
+    gatewayMocks.getAvailableModelIds.mockImplementation(async ({ onModelCatalog }) => {
+      onModelCatalog([
+        { id: 'other', isDefault: true, supportedReasoningEfforts: ['low'] },
+        { id: 'configured', defaultReasoningEffort: 'low', supportedReasoningEfforts: ['low', 'high'] },
+      ])
+      return ['other', 'configured']
+    })
+    gatewayMocks.getThreadDetail.mockResolvedValue({
+      model: '', modelProvider: '', messages: [], inProgress: false, activeTurnId: '', hasMoreOlder: false, turnIndexByTurnId: {},
+    })
+    gatewayMocks.startSideConversation.mockResolvedValue({ threadId: 'side' })
+    const state = useDesktopState()
+    state.primeSelectedThread('parent')
+    await state.refreshAncillaryState()
+    await state.openSideConversation('parent')
+    expect(state.readModelSelection('')).toEqual({ model: 'configured', effort: 'high' })
+    expect(state.sideConversationModelId.value).toBe('configured')
+    expect(state.sideConversationReasoningEffort.value).toBe('high')
+    state.setSideConversationReasoningEffort('low')
+    expect(state.sideConversationReasoningEffort.value).toBe('low')
+    expect(state.selectedReasoningEffort.value).toBe('high')
   })
 
   it('updates the new-chat Thinking display when the active account changes', () => {

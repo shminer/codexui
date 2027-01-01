@@ -764,7 +764,9 @@ const reasoningOptions = computed(() => {
   const supportedEfforts = props.supportedReasoningEfforts?.length
     ? props.supportedReasoningEfforts
     : DEFAULT_REASONING_EFFORTS
-  return supportedEfforts.map((value) => ({ value, label: reasoningLabels[value] }))
+  const selected = props.selectedReasoningEffort
+  const values = selected && !supportedEfforts.includes(selected) ? [...supportedEfforts, selected] : supportedEfforts
+  return values.map((value) => ({ value, label: reasoningLabels[value] }))
 })
 function formatModelLabel(modelId: string): string {
   return modelId.trim().replace(/^gpt/i, 'GPT')
