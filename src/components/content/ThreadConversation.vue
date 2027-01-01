@@ -1122,35 +1122,7 @@ const isLoadingMore = ref(false)
 const isLoadingLatest = ref(false)
 const historyLoadError = ref('')
 let navigationGeneration = 0
-const streamingSnapshots = ref(new Map<string, UiMessage>())
 const hasStreamingMarkdown = computed(() => props.messages.some((message) => (message.messageType ?? '').endsWith('.live')))
-let streamRenderTimer: ReturnType<typeof setTimeout> | null = null
-let lastStreamRenderAt = 0
-
-function flushStreamingMarkdown(): void {
-  streamRenderTimer = null
-  lastStreamRenderAt = Date.now()
-  streamingSnapshots.value = new Map(props.messages
-    .filter((message) => (message.messageType ?? '').endsWith('.live'))
-    .map((message) => [message.id, { ...message }]))
-}
-
-watch(() => props.messages, () => {
-  if (!hasStreamingMarkdown.value) {
-    if (streamRenderTimer) clearTimeout(streamRenderTimer)
-    streamRenderTimer = null
-    streamingSnapshots.value = new Map()
-    return
-  }
-  if (streamRenderTimer) return
-  const remaining = 100 - (Date.now() - lastStreamRenderAt)
-  if (remaining <= 0) flushStreamingMarkdown()
-  else streamRenderTimer = setTimeout(flushStreamingMarkdown, remaining)
-}, { immediate: true })
-
-const displayMessages = computed(() => props.messages.map((message) =>
-  (message.messageType ?? '').endsWith('.live') ? streamingSnapshots.value.get(message.id) ?? message : message,
-))
 
 const showJumpToLatestButton = computed(
   () => (props.hasMorePersistedBelow || (!autoFollowOutput.value && !conversationAtBottom.value))
@@ -1478,7 +1450,7 @@ const hiddenFileChangeMessageIds = computed(() => {
 })
 
 const renderableMessages = computed(() => {
-  let messages = displayMessages.value
+  let messages = props.messages
   if (searchTurnMessages.value.length) {
     const persistedIds = new Set(messages.map((message) => message.id))
     messages = [...searchTurnMessages.value.filter((message) => !persistedIds.has(message.id)), ...messages]
@@ -1977,6 +1949,8 @@ function onWindowKeydownForFileLinkContextMenu(event: KeyboardEvent): void {
 }
 
 function getMessageBlocks(message: UiMessage): MessageBlock[] {
+  // A rolling preview can start inside a Markdown construct.
+  if (message.textTruncated && message.role === 'assistant') return [{ type: 'literal', raw: message.text }]
   const cached = messageBlockCache.get(message.id)
   if (cached && cached.text === message.text && cached.cwd === props.cwd) {
     messageBlockCache.touch(message.id)
@@ -2683,10 +2657,6 @@ watch(
   },
 )
 
-watch(streamingSnapshots, () => {
-  if (!props.isLoading) void scheduleConversationScroll()
-})
-
 watch(
   () => !highlightJsModule.value && visibleMessages.value.some((message) => /(?:```|~~~)/u.test(message.text)),
   (hasCodeBlocks) => {
@@ -2751,9 +2721,6 @@ watch(
     commandPageStarts.value.clear()
     closeDiffViewer()
     mcpElicitationAnswers.value = {}
-    if (streamRenderTimer) clearTimeout(streamRenderTimer)
-    streamRenderTimer = null
-    flushStreamingMarkdown()
     messageCopy.reset()
     autoFollowOutput.value = !props.isHistoryWindow && !props.hasMorePersistedBelow
     modalImageUrl.value = ''
@@ -2931,7 +2898,6 @@ onBeforeUnmount(() => {
   disposed = true
   messageSourceGeneration += 1
   navigationGeneration += 1
-  if (streamRenderTimer) clearTimeout(streamRenderTimer)
   clearRenderCaches()
   cancelConversationScroll()
   messageCopy.reset()

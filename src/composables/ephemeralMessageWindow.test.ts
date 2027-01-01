@@ -6,6 +6,14 @@ import { estimateMessageTextBytes, ACTIVE_THREAD_TEXT_BUDGET, INACTIVE_THREAD_TE
 const message = (index: number, text = 'answer'): UiMessage => ({ id: `message-${index}`, role: 'assistant', text, turnId: `turn-${index}`, turnIndex: index })
 
 describe('temporary side window memory limits', () => {
+  it('keeps the newest assistant text at a Unicode boundary and reuses unchanged previews', () => {
+    const reply = { ...message(1, '😀' + 'x'.repeat(EPHEMERAL_MESSAGE_CHARS - 1)), messageType: 'agentMessage.live' }
+    const preview = previewEphemeralMessage(reply)
+    expect(preview.text).toBe('x'.repeat(EPHEMERAL_MESSAGE_CHARS - 1))
+    expect(preview.textTruncated).toBe(true)
+    expect(previewEphemeralMessage(preview)).toBe(preview)
+  })
+
   it('bounds text and materializes a surrogate-safe preview', () => {
     expect(boundedText(`a\uD83D\uDE00b`, 2)).toBe('a')
     const preview = previewEphemeralMessage(message(1, 'x'.repeat(EPHEMERAL_MESSAGE_CHARS + 10)))

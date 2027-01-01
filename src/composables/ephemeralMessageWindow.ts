@@ -14,13 +14,26 @@ export function boundedText(text: string, limit: number): string {
 
 export function previewEphemeralMessage(message: UiMessage, visible = true): UiMessage {
   const limit = message.messageType === 'reasoning' || !visible ? EPHEMERAL_REASONING_CHARS : EPHEMERAL_MESSAGE_CHARS
-  const text = boundedText(message.text, limit)
+  const commandExecution = message.commandExecution ? limitCommandExecutionOutput(message.commandExecution) : undefined
+  if (message.text.length <= limit && message.rawPayload === undefined && commandExecution === message.commandExecution) return message
+
+  let text = message.text
+  if (text.length > limit && (message.messageType === 'agentMessage.live' || message.messageType === 'agentMessage')) {
+    // Keep new output visible after the preview fills, including while minimized.
+    let start = text.length - limit
+    if (/[\uDC00-\uDFFF]/u.test(text[start]!)) start++
+    text = text.slice(start)
+    // Detach oversized snapshots without copying every small streaming append.
+    if (start > limit) text = text.split('').join('')
+  } else {
+    text = boundedText(text, limit)
+  }
   return {
     ...message,
     text,
     textTruncated: message.textTruncated || text.length < message.text.length,
     rawPayload: undefined,
-    commandExecution: message.commandExecution ? limitCommandExecutionOutput(message.commandExecution) : undefined,
+    commandExecution,
   }
 }
 

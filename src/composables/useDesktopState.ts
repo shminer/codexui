@@ -1880,6 +1880,8 @@ export function useDesktopState() {
   const pendingAgentTextByKey = new Map<string, { threadId: string; messageId: string; turnId: string; delta: string }>()
   const pendingReasoningByThreadId = new Map<string, string>()
   let contentDeltaTimer: ReturnType<typeof setTimeout> | null = null
+  const contentBatchMs = 50
+  let contentFlushDueAt = 0
   const resumedThreadById = ref<Record<string, boolean>>({})
   const turnIndexByTurnIdByThreadId = ref<Record<string, Record<string, number>>>({})
   const turnSummaryByThreadId = ref<Record<string, TurnSummaryState>>({})
@@ -5177,11 +5179,17 @@ export function useDesktopState() {
   }
 
   function scheduleContentDeltaFlush(): void {
-    if (contentDeltaTimer !== null) return
+    const now = performance.now()
+    if (contentDeltaTimer !== null) {
+      // A background opener can have throttled timers while its side window is visible.
+      if (now >= contentFlushDueAt) flushPendingContentDeltas()
+      return
+    }
+    contentFlushDueAt = now + contentBatchMs
     contentDeltaTimer = globalThis.setTimeout(() => {
       contentDeltaTimer = null
       flushPendingContentDeltas()
-    }, 50)
+    }, contentBatchMs)
   }
 
   function flushPendingContentDeltas(threadId?: string): void {
@@ -5197,7 +5205,6 @@ export function useDesktopState() {
       const current = liveAgentMessagesByThreadId.value[pending.threadId]?.find((message) => message.id === pending.messageId)
         ?? sideLiveMessagesByThreadId.value[pending.threadId]?.find((message) => message.id === pending.messageId)
         ?? persistedMessagesByThreadId.value[pending.threadId]?.find((message) => message.id === pending.messageId)
-      if (isKnownSideConversationThread(pending.threadId) && current?.textTruncated) continue
       upsertLiveAgentMessage(pending.threadId, {
         id: pending.messageId, role: 'assistant', text: `${current?.text ?? ''}${pending.delta}`, textTruncated: current?.textTruncated, messageType: 'agentMessage.live',
       }, pending.turnId)
@@ -5214,16 +5221,10 @@ export function useDesktopState() {
   }
 
   function queueAgentTextDelta(threadId: string, messageId: string, turnId: string, delta: string): void {
-    if (isKnownSideConversationThread(threadId)) {
-      const current = liveAgentMessagesByThreadId.value[threadId]?.find((message) => message.id === messageId)
-        ?? sideLiveMessagesByThreadId.value[threadId]?.find((message) => message.id === messageId)
-        ?? persistedMessagesByThreadId.value[threadId]?.find((message) => message.id === messageId)
-      if (current?.textTruncated) return
-    }
     const key = JSON.stringify([threadId, messageId])
-    const pending = pendingAgentTextByKey.get(key)
-    pendingAgentTextByKey.set(key, { threadId, messageId, turnId, delta: `${pending?.delta ?? ''}${delta}` })
-    if ((pendingAgentTextByKey.get(key)?.delta.length ?? 0) >= 64 * 1024) flushPendingContentDeltas(threadId)
+    const text = (pendingAgentTextByKey.get(key)?.delta ?? '') + delta
+    pendingAgentTextByKey.set(key, { threadId, messageId, turnId, delta: text })
+    if (text.length >= 64 * 1024) flushPendingContentDeltas(threadId)
     else scheduleContentDeltaFlush()
   }
 

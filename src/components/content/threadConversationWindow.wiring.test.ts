@@ -82,7 +82,8 @@ describe('ThreadConversation render-window wiring', () => {
     expect(source).toContain('COMMAND_PAGE_SIZE = 30')
     expect(source).toContain('new BoundedRenderCache<string, MessageBlockCacheEntry>()')
     expect(source).toContain("if ((message.messageType ?? '').endsWith('.live')) return blocks")
-    expect(source).toContain('100 - (Date.now() - lastStreamRenderAt)')
+    expect(source).not.toContain('streamRenderTimer')
+    expect(source).not.toContain('streamingSnapshots')
   })
 
   it('reserves space below newer pagination for the floating jump control', async () => {

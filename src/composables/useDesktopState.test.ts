@@ -5586,6 +5586,44 @@ describe('side memory event races', () => {
     expect(state.sideConversationMessages.value.find((row) => row.id === 'reply')?.text).toBe('first last')
   })
 
+  it('flushes overdue side text on the next delta when the timer is throttled', async () => {
+    vi.useFakeTimers()
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    const params = { threadId: 'side-thread-default', turnId: 'side-turn' }
+    emit({ method: 'turn/started', params: { ...params, turn: { id: params.turnId } } })
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    try {
+      emit({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'reply', delta: 'one' } })
+      clock.mockReturnValue(80)
+      emit({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'reply', delta: ' two' } })
+      expect(state.sideConversationMessages.value.find(row => row.id === 'reply')?.text).toBe('one two')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('continues side deltas after the visible and minimized preview limits', async () => {
+    vi.useFakeTimers()
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    await state.openSideConversation('thread-1')
+    const params = { threadId: 'side-thread-default', turnId: 'side-turn' }
+    emit({ method: 'turn/started', params: { ...params, turn: { id: params.turnId } } })
+    const append = (delta: string) => emit({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'reply', delta } })
+    const reply = () => state.sideConversationMessages.value.find(row => row.id === 'reply')!
+    append('x'.repeat(EPHEMERAL_MESSAGE_CHARS + 10))
+    append('first')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(reply().textTruncated).toBe(true)
+    expect(reply().text).toHaveLength(EPHEMERAL_MESSAGE_CHARS)
+    expect(reply().text.endsWith('first')).toBe(true)
+    state.hideSideConversation()
+    append(' second')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(reply().text).toHaveLength(64 * 1024)
+    expect(reply().text.endsWith('first second')).toBe(true)
+  })
+
   it('bounds side正文与命令状态，最小化后保留队列和同一个临时会话', async () => {
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
     await state.openSideConversation('thread-1')
