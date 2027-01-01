@@ -3565,8 +3565,7 @@ onBeforeUnmount(() => {
 }
 
 .worked-separator-text {
-  @apply m-0 text-sm leading-relaxed font-normal;
-  color: var(--cmd-muted);
+  @apply m-0 font-normal;
 }
 
 .worked-details {

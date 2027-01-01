@@ -2,11 +2,11 @@
   <div v-if="command" class="cmd-activity">
     <div class="cmd-heading">
       <button type="button" class="cmd-toggle" :aria-expanded="expanded" :title="expanded ? t('Collapse') : t('View output')" @click="emit('toggle')">
-        <component v-if="command.integration || running || expanded" :is="command.integration ? Command : SquareTerminal" :size="16" :stroke-width="1.6" aria-hidden="true" />
+        <component v-if="command.integration || running || expanded" :is="command.integration ? Command : SquareTerminal" :size="14" :stroke-width="1.6" aria-hidden="true" />
         <span class="truncate" :class="{ 'cmd-running': running }">{{ expanded ? t('Hide {name}', { name }) : label }}</span>
         <span v-if="duration && !expanded" class="shrink-0">{{ duration }}</span>
         <span v-if="error" class="cmd-error">{{ error }}</span>
-        <ChevronRight class="cmd-arrow" :size="16" :stroke-width="1.6" aria-hidden="true" />
+        <ChevronRight class="cmd-arrow" :size="14" :stroke-width="1.6" aria-hidden="true" />
       </button>
       <button v-if="expanded" type="button" class="cmd-enlarge" :title="t('Expand details')" :aria-label="t('Expand details')" @click="openDialog">
         <Maximize2 :size="14" aria-hidden="true" />
@@ -117,24 +117,28 @@ const display = computed(() => {
 
 <style scoped>
 .cmd-heading, .cmd-toggle { display: flex; align-items: center; min-width: 0; }
-.cmd-heading { position: relative; width: fit-content; max-width: 100%; color: var(--cmd-muted); font-size: 16px; line-height: 24px; }
-.cmd-toggle { gap: 10px; min-height: 36px; text-align: left; transition: color 150ms; }
+.cmd-heading { position: relative; width: fit-content; max-width: 100%; }
+.cmd-toggle, .cmd-file { min-height: 36px; }
+.cmd-toggle { gap: 8px; text-align: left; transition: color 150ms; }
 .cmd-toggle svg, .cmd-error { flex-shrink: 0; }
-.cmd-error { font-size: 13px; color: var(--cmd-error); }
+.cmd-error { color: var(--cmd-error); }
 .cmd-heading button:hover, .cmd-heading button:focus-visible { color: var(--cmd-ink); }
 .cmd-arrow { transition: transform 160ms, opacity 150ms; }
 .cmd-toggle[aria-expanded="true"] .cmd-arrow { margin-left: 26px; transform: rotate(90deg); }
-.cmd-enlarge { position: absolute; right: 20px; display: grid; place-items: center; width: 28px; height: 34px; }
-.cmd-file { display: flex; align-items: center; gap: 6px; max-width: 100%; min-height: 36px; color: var(--cmd-muted); font-size: 14px; }
+.cmd-enlarge { position: absolute; right: 17px; display: grid; place-items: center; width: 28px; height: 100%; }
+.cmd-file { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 .cmd-file[aria-expanded="true"] .cmd-arrow { transform: rotate(90deg); }
 .cmd-body { min-height: 0; overflow: hidden; border-radius: 8px; background: var(--cmd-panel); color: var(--cmd-ink); }
-.cmd-source { padding: 8px 12px 0; font-size: 12px; }
+.cmd-source { padding: 8px 12px 0; }
 .cmd-label { display: block; min-height: 32px; padding: 6px 76px 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cmd-children { padding: 8px 0 0 12px; }
+.cmd-children { padding: 4px 0 0 12px; font-size: 12px; line-height: 18px; }
 .cmd-dialog { margin: auto; padding: 0; width: min(920px, 94vw); max-height: 88dvh; border-radius: 8px; background: var(--cmd-surface); color: var(--cmd-ink); }
 .cmd-dialog::backdrop { background: rgb(0 0 0 / 38%); }
 .cmd-dialog .cmd-children { padding: 0 16px 16px; }
 .cmd-reveal { display: grid; grid-template-rows: 1fr; }
+@media (hover: hover) and (pointer: fine) {
+  .cmd-toggle, .cmd-file { min-height: 28px; }
+}
 @media (hover: hover) {
   .cmd-heading:not(:hover):not(:focus-within) [aria-expanded="false"] .cmd-arrow { opacity: 0; }
 }

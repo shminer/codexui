@@ -1077,7 +1077,7 @@
 }
 
 :root {
-  --cmd-muted: #858585;
+  --cmd-muted: #71717a;
   --cmd-ink: #383b3e;
   --cmd-error: #b04d4a;
   --cmd-panel: #f7f7f8;
@@ -1090,6 +1090,13 @@
   --cmd-error: #f49b99;
   --cmd-panel: #292a2c;
   --cmd-surface: #202020;
+}
+
+.cmd-activity,
+.worked-separator-text {
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--cmd-muted);
 }
 
 :root.dark .cmd-activity .output-block-copy-button {
