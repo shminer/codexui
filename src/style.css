@@ -413,7 +413,12 @@
   }
 
   .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-status-row {
-    display: none;
+    padding-top: max(0.25rem, env(safe-area-inset-top));
+  }
+
+  .thread-composer:has(.thread-composer-input-wrap--expanded) .thread-composer-throughput-details {
+    top: 100%;
+    bottom: auto;
   }
 }
 

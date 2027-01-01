@@ -94,11 +94,12 @@ describe('ThreadComposer cumulative token usage wiring', () => {
     expect(source).toContain('aria-live="polite"')
   })
 
-  it('shows first text and the live or completed average in the existing status line', async () => {
+  it('always renders first text and average TPS in the composer', async () => {
     const source = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')
 
     expect(source.match(/class="thread-composer-throughput"/gu)).toHaveLength(1)
-    expect(source).toContain('v-if="turnThroughputText" class="thread-composer-status-row"')
+    expect(source).toContain('<div class="thread-composer-status-row">')
+    expect(source).toContain("firstTextMs === null ? '—'")
     expect(source).not.toContain('<slot name="history-status" />')
     expect(source).toContain("t('First text')")
     expect(source).toContain("t('Average')")

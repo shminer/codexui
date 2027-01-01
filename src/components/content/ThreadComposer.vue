@@ -1,6 +1,6 @@
 <template>
   <form class="thread-composer" @submit.prevent="onSubmit(isTurnInProgress ? activeInProgressMode : 'steer')">
-    <div v-if="turnThroughputText" class="thread-composer-status-row">
+    <div class="thread-composer-status-row">
       <div class="thread-composer-metrics">
         <button type="button" class="thread-composer-throughput" :aria-label="`${turnThroughputText}. ${throughputHint}`">
           {{ turnThroughputText }}
@@ -555,6 +555,7 @@ import type {
   UiRateLimitSnapshot,
   UiRateLimitWindow,
   UiThreadTokenUsage,
+  UiTurnThroughput,
   UiThreadGoal,
   UiTokenUsageBreakdown,
 } from '../../types/codex'
@@ -607,13 +608,7 @@ const props = withDefaults(defineProps<{
   selectedSpeedMode: SpeedMode
   skills?: SkillItem[]
   threadTokenUsage?: UiThreadTokenUsage | null
-  turnThroughput?: {
-    outputTokens: number | null
-    estimatedTokens: number
-    startedAtMs?: number
-    firstTextMs: number | null
-    durationMs: number | null
-  } | null
+  turnThroughput?: UiTurnThroughput | null
   codexQuota?: UiRateLimitSnapshot | null
   isTurnInProgress?: boolean
   isStopPending?: boolean
@@ -928,20 +923,15 @@ const cumulativeThreadTokenTitle = computed(() => {
 })
 const throughputHint = computed(() => t('First text is measured in this browser. Average TPS includes tools and waiting. ≈ includes an estimate from streamed text.'))
 const turnThroughputText = computed(() => {
-  if (!props.turnThroughput) return ''
-  const { firstTextMs, startedAtMs, estimatedTokens } = props.turnThroughput
-  const outputTokens = (props.turnThroughput.outputTokens ?? 0) + estimatedTokens
-  const durationMs = props.turnThroughput.durationMs ?? (startedAtMs === undefined
+  const stats = props.turnThroughput
+  const { firstTextMs = null, startedAtMs, estimatedTokens = 0 } = stats ?? {}
+  const outputTokens = (stats?.outputTokens ?? 0) + estimatedTokens
+  const durationMs = stats?.durationMs ?? (startedAtMs === undefined
     ? 0 : Math.max(goalClockMs.value - startedAtMs, firstTextMs ?? 0))
-  const parts: string[] = []
-  if (firstTextMs !== null) {
-    parts.push(`${t('First text')} ${firstTextMs < 100 ? '<0.1' : (firstTextMs / 1000).toFixed(1)}s`)
-  }
-  if (outputTokens > 0 && durationMs > 0) {
-    const rate = outputTokens * 1000 / durationMs
-    parts.push(`${t('Average')} ${estimatedTokens ? '≈' : ''}${rate < 0.1 ? '<0.1' : rate.toFixed(1)} TPS`)
-  }
-  return parts.join(' · ')
+  const first = firstTextMs === null ? '—' : `${firstTextMs < 100 ? '<0.1' : (firstTextMs / 1000).toFixed(1)}s`
+  const rate = durationMs > 0 ? outputTokens * 1000 / durationMs : 0
+  const average = rate > 0 ? `${estimatedTokens ? '≈' : ''}${rate < 0.1 ? '<0.1' : rate.toFixed(1)}` : '—'
+  return `${t('First text')} ${first} · ${t('Average')} ${average} TPS`
 })
 
 function formatPlanType(planType: string | null | undefined): string {
@@ -2097,7 +2087,7 @@ watch(
 }
 
 .thread-composer-status-row {
-  @apply relative flex min-w-0 items-center gap-2 px-2 pb-1 text-[11px] leading-4 text-zinc-500;
+  @apply relative flex min-w-0 shrink-0 items-center gap-2 px-2 pb-1 text-xs leading-5 text-zinc-500 md:text-[11px] md:leading-4;
 }
 
 .thread-composer-metrics {
@@ -2105,7 +2095,7 @@ watch(
 }
 
 .thread-composer-throughput {
-  @apply block w-full truncate text-right tabular-nums;
+  @apply block w-full text-right tabular-nums;
 }
 
 .thread-composer-throughput-details {

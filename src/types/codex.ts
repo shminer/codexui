@@ -329,6 +329,14 @@ export type UiTokenUsageBreakdown = {
   reasoningOutputTokens: number
 }
 
+export type UiTurnThroughput = {
+  outputTokens: number | null
+  estimatedTokens: number
+  startedAtMs?: number
+  firstTextMs: number | null
+  durationMs: number | null
+}
+
 export type UiThreadTokenUsage = {
   total: UiTokenUsageBreakdown
   last: UiTokenUsageBreakdown

@@ -126,6 +126,7 @@
             :is-updating-speed-mode="isUpdatingSpeedMode"
             :skills="skills"
             :is-turn-in-progress="isTurnInProgress"
+            :turn-throughput="turnThroughput"
             :has-queue-above="queuedMessages.length > 0"
             :send-with-enter="sendWithEnter"
             :in-progress-submit-mode="inProgressSubmitMode"
@@ -174,7 +175,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import type { CollaborationModeKind, CollaborationModeOption, ReasoningEffort, SpeedMode, UiLiveOverlay, UiMessage, UiServerRequest, UiServerRequestReply } from '../../types/codex'
+import type { CollaborationModeKind, CollaborationModeOption, ReasoningEffort, SpeedMode, UiLiveOverlay, UiMessage, UiServerRequest, UiServerRequestReply, UiTurnThroughput } from '../../types/codex'
 import { useMobile } from '../../composables/useMobile'
 import { useUiLanguage } from '../../composables/useUiLanguage'
 import IconTablerMaximize from '../icons/IconTablerMaximize.vue'
@@ -224,6 +225,7 @@ const props = defineProps<{
   error: string
   isOpening: boolean
   isTurnInProgress: boolean
+  turnThroughput?: UiTurnThroughput | null
   isUpdatingSpeedMode: boolean
   isImplementingPlan: boolean
   followLatestRevision: number

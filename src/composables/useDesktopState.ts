@@ -74,6 +74,7 @@ import type {
   UiServerRequest,
   UiServerRequestReply,
   UiThreadTokenUsage,
+  UiTurnThroughput,
   UiTokenUsageBreakdown,
   UiThread,
   UiThreadGoal,
@@ -2503,9 +2504,8 @@ export function useDesktopState() {
     if (!threadId) return null
     return threadTokenUsageByThreadId.value[threadId] ?? null
   })
-  const selectedTurnThroughput = computed(() => {
+  function getTurnThroughput(threadId: string): UiTurnThroughput | null {
     turnTokenThroughputRevision.value
-    const threadId = selectedThreadId.value
     if (!threadId) return null
     const turnId = activeTurnIdByThreadId.value[threadId]
     const tracker = turnTokenThroughputByThreadId.get(threadId)
@@ -2531,7 +2531,9 @@ export function useDesktopState() {
       estimatedTokens: !summary.outputTokens && summary.firstTextMs !== undefined && tracker?.turnId === summary.turnId
         ? Math.ceil(tracker.textBytes / 4) : 0,
     } : null
-  })
+  }
+  const selectedTurnThroughput = computed(() => getTurnThroughput(selectedThreadId.value))
+  const sideConversationTurnThroughput = computed(() => getTurnThroughput(sideConversationThreadId.value))
   function getMessagesForThread(threadId: string): UiMessage[] {
     if (!threadId) return []
 
@@ -8559,7 +8561,9 @@ export function useDesktopState() {
       if (notification.method === 'ready') {
         clearAllTransientTurnErrors()
         if (connected) {
-          turnTokenThroughputByThreadId.clear()
+          for (const [threadId, tracker] of turnTokenThroughputByThreadId) {
+            if (tracker.turnId !== activeTurnIdByThreadId.value[threadId]) turnTokenThroughputByThreadId.delete(threadId)
+          }
           turnTokenThroughputRevision.value += 1
         }
         void recoverBridgeState(epoch, sideConversationThreadId.value, connected)
@@ -8861,6 +8865,7 @@ export function useDesktopState() {
     sideConversationHistoryTruncated,
     sideConversationQueuedMessages,
     sideConversationLiveOverlay,
+    sideConversationTurnThroughput,
     sideConversationServerRequests,
     sideConversationError,
     sideConversationHistoryError,

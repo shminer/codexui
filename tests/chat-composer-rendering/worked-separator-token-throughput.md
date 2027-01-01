@@ -20,12 +20,12 @@
 11. Complete another turn, reload the same browser tab, and inspect both completed turns.
 
 #### Expected Results
-- 有效的已完成轮次展示耗时分隔线，输入框上方仅展示可用的首字等待时间及整轮平均 TPS。
+- 有效的已完成轮次展示耗时分隔线，输入框上方始终保留首字等待时间和平均 TPS，缺失的值显示为「—」。
 - TPS equals the turn's output-token delta divided by its full elapsed time, including reasoning, tool work, and waits.
 - Repeated usage notifications do not double-count tokens, and thread or turn changes do not leak prior values.
-- 中途恢复的轮次不展示漏采的首字或平均 TPS。
+- 中途恢复的轮次未采集到的首字或平均 TPS 显示为「—」。
 - A late notification from the directly preceding turn can advance the next turn's baseline but cannot add tokens to that turn.
-- 累计值回退、缺失或为零时，若本轮从开始就观测到正文，只显示带 ≈ 的估算平均值。无正文且无可信用量或耗时为零时不显示 TPS，耗时分隔线照常显示。
+- 累计值回退、缺失或为零时，若本轮从开始就观测到正文，只显示带 ≈ 的估算平均值。无正文且无可信用量或耗时为零时平均值显示「—」，耗时分隔线照常显示。
 - The timestamp and statistics remain readable without clipping, overlap, or horizontal overflow in both themes and all tested viewports.
 - After reload, each completed turn retains its own `Worked for` duration; the composer shows the latest turn's token/TPS statistics. Records are local to this browser and limited to the latest 100 completed turns per thread.
 

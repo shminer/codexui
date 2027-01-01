@@ -68,7 +68,9 @@ describe('ThreadConversation render-window wiring', () => {
       expect(source).not.toContain('name="history-status"')
       expect(source).not.toContain('#history-status')
     }
-    expect(composer).toContain('v-if="turnThroughputText" class="thread-composer-status-row"')
+    expect(composer).toContain('<div class="thread-composer-status-row">')
+    expect(side).toContain(':turn-throughput="turnThroughput"')
+    expect(app).toContain(':turn-throughput="sideConversationTurnThroughput"')
   })
 
   it('unmounts collapsed command details and skips streaming snapshots in long-lived caches', async () => {

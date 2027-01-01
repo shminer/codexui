@@ -1174,6 +1174,7 @@
     @draft-change="sideDraft = $event"
     :is-opening="isSideConversationOpening"
     :is-turn-in-progress="isSideConversationInProgress"
+    :turn-throughput="sideConversationTurnThroughput"
     :is-updating-speed-mode="isUpdatingSpeedMode"
     :is-implementing-plan="isSideConversationImplementingPlan"
     :follow-latest-revision="sideConversationFollowLatestRevision"
@@ -1487,6 +1488,7 @@ const {
   sideConversationLoadingNewer,
   sideConversationQueuedMessages,
   sideConversationLiveOverlay,
+  sideConversationTurnThroughput,
   sideConversationServerRequests,
   sideConversationError,
   sideContextExpired,

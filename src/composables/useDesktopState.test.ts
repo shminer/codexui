@@ -1011,7 +1011,20 @@ describe('turn token throughput', () => {
     expect(state.selectedTurnThroughput.value).toMatchObject({ outputTokens: 100, durationMs: 10_000 })
   })
 
-  it('hides partial rates after a mid-turn reconnect', async () => {
+  it('keeps an observed first text and usage when the same turn reconnects', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const params = { threadId: 'thread-1', turnId: 'turn-1' }
+    emit({ method: 'ready' })
+    emit({ method: 'turn/started', params: { ...params, turn: { id: params.turnId } } })
+    emit({ method: 'item/agentMessage/delta', params: { ...params, itemId: 'reply', delta: 'hello' } })
+    emit(tokenUsageNotification('thread-1', 'turn-1', 12, 12))
+    const before = state.selectedTurnThroughput.value
+    expect(before).toMatchObject({ firstTextMs: expect.any(Number), outputTokens: 12 })
+    emit({ method: 'ready' })
+    expect(state.selectedTurnThroughput.value).toEqual(before)
+  })
+
+  it('leaves unobserved metrics empty when joining a turn in progress', async () => {
     const persistedUsage = tokenUsageNotification('thread-1', 'old-turn', 1_000, 100).params.tokenUsage
     installTestWindow({
       'codex-web-local.thread-token-usage.v1': JSON.stringify({ 'thread-1': persistedUsage }),
