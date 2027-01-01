@@ -82,7 +82,7 @@ import type {
   ThreadGoalStatus,
 } from '../types/codex'
 import { REASONING_EFFORTS } from '../types/codex'
-import { getPathParent, isProjectlessChatPath, normalizePathForUi, toProjectName } from '../pathUtils.js'
+import { getPathParent, isProjectlessChatPath, normalizePathForComparison, normalizePathForUi, toProjectName } from '../pathUtils.js'
 import { resolveTurnCompletionDisposition, type TurnTerminalStatus } from './threadLifecycle'
 import { MAX_COMMAND_OUTPUT_CHARS, limitCommandExecutionOutput } from '../commandOutput'
 import { boundedText, EPHEMERAL_REASONING_CHARS, previewEphemeralMessage, retainEphemeralMessageWindow } from './ephemeralMessageWindow'
@@ -739,52 +739,32 @@ function areMessageArraysEqual(first: UiMessage[], second: UiMessage[]): boolean
   return true
 }
 
-function mergeMessages(
-  previous: UiMessage[],
-  incoming: UiMessage[],
-  options: { preserveMissing?: boolean; preserveSteering?: boolean } = {},
-): UiMessage[] {
-  if (options.preserveSteering) {
-    const steering = previous.filter((message) => message.messageType === 'userMessage.optimistic.steer' || message.messageType === 'userMessage.steer')
-    incoming = incoming.map((message) => steering.some((previousMessage) => (
-      previousMessage.id === message.id
-      || (isOptimisticUserMessage(previousMessage)
-        && (!previousMessage.turnId || previousMessage.turnId === message.turnId)
-        && hasEquivalentUserMessage(previousMessage, [message]))
-    )) ? { ...message, messageType: 'userMessage.steer' } : message)
-  }
-  const previousById = new Map(previous.map((message) => [message.id, message]))
-  const incomingById = new Map(incoming.map((message) => [message.id, message]))
+function userMessageKey(message: UiMessage): string {
+  return JSON.stringify([
+    normalizeMessageText(message.text), message.images ?? [], message.fileAttachments?.length ?? 0,
+    message.skills?.map(skill => normalizePathForComparison(skill.path)) ?? [],
+  ])
+}
 
-  const mergedIncoming = incoming.map((incomingMessage) => {
-    const previousMessage = previousById.get(incomingMessage.id)
-    if (previousMessage && areMessageFieldsEqual(previousMessage, incomingMessage)) {
-      return previousMessage
+function mergeMessages(previous: UiMessage[], incoming: UiMessage[]): UiMessage[] {
+  if (!incoming.length) return previous
+  const incomingById = new Map(incoming.map(message => [message.id, message]))
+  const previousIds = new Set<string>()
+  const merged: UiMessage[] = []
+  let confirmed: Set<string> | undefined
+  for (const row of previous) {
+    previousIds.add(row.id)
+    const update = incomingById.get(row.id)
+    const message = update && !areMessageFieldsEqual(row, update) ? update : row
+    if (isOptimisticUserMessage(message)) {
+      confirmed ??= new Set(incoming.filter(item => item.role === 'user' && !isOptimisticUserMessage(item)).map(userMessageKey))
+      if (confirmed.has(userMessageKey(message))) continue
     }
-    return incomingMessage
-  })
-
-  if (options.preserveMissing !== true) {
-    return areMessageArraysEqual(previous, mergedIncoming) ? previous : mergedIncoming
+    merged.push(message)
   }
-
-  const mergedFromPrevious = previous
-    .map((previousMessage) => {
-      const nextMessage = incomingById.get(previousMessage.id)
-      if (!nextMessage) {
-        return previousMessage
-      }
-      if (areMessageFieldsEqual(previousMessage, nextMessage)) {
-        return previousMessage
-      }
-      return nextMessage
-    })
-    .filter((message) => !isOptimisticUserMessage(message) || !hasEquivalentUserMessage(message, incoming))
-
-  const previousIdSet = new Set(previous.map((message) => message.id))
-  const appended = mergedIncoming.filter((message) => !previousIdSet.has(message.id))
-  const merged = [...mergedFromPrevious, ...appended]
-
+  for (const row of incoming) {
+    if (!previousIds.has(row.id)) merged.push(row)
+  }
   return areMessageArraysEqual(previous, merged) ? previous : merged
 }
 
@@ -833,18 +813,17 @@ export function mergeMessageSnapshot(
     const before = initial.get(message.id)
     return !before || !areMessageFieldsEqual(before, message)
   }
-  const userKey = (message: UiMessage) => JSON.stringify([
-    normalizeMessageText(message.text), message.images ?? [], message.fileAttachments?.length ?? 0, message.skills?.map(skill => skill.path) ?? [],
-  ])
   const scopedUsers = new Set<string>()
   const pendingUsers = new Set<string>()
-  for (const message of incomingById.values()) {
-    if (message.role !== 'user' || isOptimisticUserMessage(message)) continue
-    const key = userKey(message)
-    scopedUsers.add(JSON.stringify([message.turnId ?? '', key]))
-    const turnIndex = message.turnId ? options.turnIndexByTurnId[message.turnId] ?? message.turnIndex : message.turnIndex
-    if (!message.turnId || message.turnId === options.pendingTurnId || (typeof turnIndex === 'number' && turnIndex >= options.nextTurnIndex)) {
-      pendingUsers.add(key)
+  if (hasOptimisticUserMessages(previous)) {
+    for (const message of incomingById.values()) {
+      if (message.role !== 'user' || isOptimisticUserMessage(message)) continue
+      const key = userMessageKey(message)
+      scopedUsers.add(JSON.stringify([message.turnId ?? '', key]))
+      const turnIndex = message.turnId ? options.turnIndexByTurnId[message.turnId] ?? message.turnIndex : message.turnIndex
+      if (!message.turnId || message.turnId === options.pendingTurnId || (typeof turnIndex === 'number' && turnIndex >= options.nextTurnIndex)) {
+        pendingUsers.add(key)
+      }
     }
   }
   const snapshot = [...incomingById.values()].map((incomingMessage) => {
@@ -911,7 +890,7 @@ export function mergeMessageSnapshot(
   const extras = [...previousById.values()].filter((message) => {
     if (incomingById.has(message.id)) return false
     if (isOptimisticUserMessage(message)) {
-      const key = userKey(message)
+      const key = userMessageKey(message)
       return message.turnId ? !scopedUsers.has(JSON.stringify([message.turnId, key])) : !pendingUsers.has(key)
     }
     return options.preserveMissing === true || changed(message, initialById)
@@ -993,26 +972,6 @@ function isOptimisticUserMessage(message: UiMessage): boolean {
 
 function hasOptimisticUserMessages(messages: UiMessage[]): boolean {
   return messages.some(isOptimisticUserMessage)
-}
-
-function hasEquivalentUserMessage(target: UiMessage, messages: UiMessage[]): boolean {
-  if (target.role !== 'user') return false
-  const targetText = normalizeMessageText(target.text)
-  const targetImages = Array.isArray(target.images) ? target.images : []
-  const targetFileCount = Array.isArray(target.fileAttachments) ? target.fileAttachments.length : 0
-
-  return messages.some((message) => {
-    if (message === target || message.role !== 'user' || isOptimisticUserMessage(message)) return false
-    const messageText = normalizeMessageText(message.text)
-    const messageImages = Array.isArray(message.images) ? message.images : []
-    const messageFileCount = Array.isArray(message.fileAttachments) ? message.fileAttachments.length : 0
-    return (
-      messageText === targetText &&
-      areStringArraysEqual(messageImages, targetImages) &&
-      messageFileCount === targetFileCount &&
-      areSkillsEqual(message.skills, target.skills)
-    )
-  })
 }
 
 function removeRedundantLiveAgentMessages(previous: UiMessage[], incoming: UiMessage[]): UiMessage[] {
@@ -2606,10 +2565,10 @@ export function useDesktopState() {
       const turnId = activeTurnIdByThreadId.value[threadId] || snapshot.at(-1)?.turnId
       const rebased = merged.filter((message) => snapshotIds.has(message.id) && (!turnId || message.turnId === turnId))
       const commands = rebased.filter((message) => message.commandExecution).map((message) => ({ ...message, commandExecution: limitCommandExecutionOutput(message.commandExecution!) }))
-      liveCommandsByThreadId.value = { ...liveCommandsByThreadId.value, [threadId]: mergeMessages(liveCommandsByThreadId.value[threadId] ?? [], commands, { preserveMissing: true }) }
-      setLivePlanMessagesForThread(threadId, mergeMessages(livePlanMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.plan || message.messageType?.startsWith('plan')), { preserveMissing: true }))
-      setLiveFileChangeMessagesForThread(threadId, mergeMessages(liveFileChangeMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.messageType === 'fileChange'), { preserveMissing: true }))
-      setLiveAgentMessagesForThread(threadId, mergeMessages(liveAgentMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.role === 'assistant' && !message.commandExecution && !message.plan && !message.messageType?.startsWith('plan') && message.messageType !== 'fileChange'), { preserveMissing: true }))
+      liveCommandsByThreadId.value = { ...liveCommandsByThreadId.value, [threadId]: mergeMessages(liveCommandsByThreadId.value[threadId] ?? [], commands) }
+      setLivePlanMessagesForThread(threadId, mergeMessages(livePlanMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.plan || message.messageType?.startsWith('plan'))))
+      setLiveFileChangeMessagesForThread(threadId, mergeMessages(liveFileChangeMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.messageType === 'fileChange')))
+      setLiveAgentMessagesForThread(threadId, mergeMessages(liveAgentMessagesByThreadId.value[threadId] ?? [], rebased.filter((message) => message.role === 'assistant' && !message.commandExecution && !message.plan && !message.messageType?.startsWith('plan') && message.messageType !== 'fileChange')))
     }
   }
   const isSideConversationOpen = computed(() => sideConversationParentThreadId.value.length > 0)
@@ -4174,13 +4133,13 @@ export function useDesktopState() {
       return
     }
     if (historyWindowThreadIds.has(threadId)) {
-      setLivePlanMessagesForThread(threadId, mergeMessages(live, plans, { preserveMissing: true }))
+      setLivePlanMessagesForThread(threadId, mergeMessages(live, plans))
       return
     }
     // Completion must not clear the only copy while persisted history is still catching up.
     const ids = new Set(plans.map(message => message.id))
     setLivePlanMessagesForThread(threadId, live.filter(message => !ids.has(message.id)))
-    setPersistedMessagesForThread(threadId, mergeMessages(persisted, plans, { preserveMissing: true }))
+    setPersistedMessagesForThread(threadId, mergeMessages(persisted, plans))
   }
 
   function clearLiveFileChangesForThread(threadId: string): void {
@@ -6421,13 +6380,15 @@ export function useDesktopState() {
           : nextTurnIndexByTurnId)
         rebindLiveFileChangeTurnIndices(threadId)
         liveOrder.rebase(threadId, nextMessages)
+        const preserveMissing = expandedHistoryThreadIds.has(threadId) || olderLoadedDuringResume
+          || options.silent === true || hasOptimisticUserMessages(previousPersisted)
         const mergedMessages = mergeMessageSnapshot(previousPersisted, nextMessages, protectFullerSnapshotBaseline(initialBodyById, nextMessages),
           getLiveMessagesForThread(threadId), initialLiveById, {
-            preserveMissing: expandedHistoryThreadIds.has(threadId) || olderLoadedDuringResume || options.silent === true || hasOptimisticUserMessages(previousPersisted),
+            preserveMissing,
             turnIndexByTurnId: nextTurnIndexByTurnId,
             pendingTurnId: activeTurnIdByThreadId.value[threadId], nextTurnIndex: snapshotNextTurnIndex,
           })
-        extendThreadWindowBounds(threadId, nextTurnIndexByTurnId, !expandedHistoryThreadIds.has(threadId) && !olderLoadedDuringResume && options.silent !== true && !hasOptimisticUserMessages(previousPersisted))
+        extendThreadWindowBounds(threadId, nextTurnIndexByTurnId, !preserveMissing)
         if (!setPersistedMessagesForThread(threadId, mergedMessages, true)) return
         updateRetainedTurnLookup(threadId, persistedMessagesByThreadId.value[threadId] ?? [])
       } else {
@@ -6548,7 +6509,7 @@ export function useDesktopState() {
       if ((threadBodyGeneration.get(threadId) ?? 0) !== generation) return
       const previousPersisted = persistedMessagesByThreadId.value[threadId] ?? []
       const admitted = admitHistoryPage(threadId, page.messages, page.turnIndexByTurnId, 'older')
-      const mergedMessages = mergeMessages(admitted.messages, previousPersisted, { preserveMissing: true })
+      const mergedMessages = mergeMessages(admitted.messages, previousPersisted)
       historyWindowThreadIds.add(threadId)
       if (inProgressById.value[threadId] === true || (liveAgentMessagesByThreadId.value[threadId]?.length ?? 0) > 0 || (liveCommandsByThreadId.value[threadId]?.length ?? 0) > 0) {
         hasMoreNewerMessagesByThreadId.value = { ...hasMoreNewerMessagesByThreadId.value, [threadId]: true }
@@ -6651,8 +6612,8 @@ export function useDesktopState() {
         }
         const indices = { ...(turnIndexByTurnIdByThreadId.value[threadId] ?? {}), ...page.turnIndexByTurnId }
         const snapshot = latest ? page.messages
-          : direction === 'older' ? mergeMessages(page.messages, previous, { preserveMissing: true })
-            : mergeMessages(previous, page.messages, { preserveMissing: true })
+          : direction === 'older' ? mergeMessages(page.messages, previous)
+            : mergeMessages(previous, page.messages)
         liveOrder.rebase(threadId, page.messages)
         const live = getAllLiveMessagesForThread(threadId)
         const pageIds = new Set(page.messages.map(message => message.id))
@@ -6753,7 +6714,7 @@ export function useDesktopState() {
           turnIndexByTurnId: { ...(turnIndexByTurnIdByThreadId.value[threadId] ?? {}), ...page.turnIndexByTurnId },
           pendingTurnId: activeTurnIdByThreadId.value[threadId], nextTurnIndex,
         })
-      const merged = mergeMessages(current, pageMessages, { preserveMissing: true })
+      const merged = mergeMessages(current, pageMessages)
       if (!setPersistedMessagesForThread(threadId, merged)) return
       // Rebase covered live rows even on intermediate pages; later deltas prefer live.
       const rebasedById = new Map(pageMessages.map((message) => [message.id, message]))
@@ -6777,7 +6738,7 @@ export function useDesktopState() {
         })
         const admittedLatest = admitHistoryPage(threadId, latest,
           { ...(turnIndexByTurnIdByThreadId.value[threadId] ?? {}), ...admitted.indices }, 'newer')
-        const acceptedLatest = mergeMessages(retained, admittedLatest.messages, { preserveMissing: true })
+        const acceptedLatest = mergeMessages(retained, admittedLatest.messages)
         if (admittedLatest.blocked) hasMoreNewerMessagesByThreadId.value = { ...hasMoreNewerMessagesByThreadId.value, [threadId]: true }
         if (!setPersistedMessagesForThread(threadId, acceptedLatest)) return
         if (!hasMoreNewerMessagesByThreadId.value[threadId]) {
