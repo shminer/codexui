@@ -4736,7 +4736,7 @@ async function initialize(): Promise<void> {
     await router.isReady()
     if (isAppDisposed) return
     const initialThreadId = route.name === 'thread' ? routeThreadId.value : ''
-    primeSelectedThread(initialThreadId, { persist: Boolean(initialThreadId) })
+    primeSelectedThread(initialThreadId, { persist: Boolean(initialThreadId), deferGoal: true })
 
     const accountsReady = loadAccountsState({ silent: true }).then(() => {
       if (!isAppDisposed && initialThreadId && route.name === 'thread'

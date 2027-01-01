@@ -781,6 +781,7 @@ function protectFullerSnapshotBaseline(initialById: ReadonlyMap<string, UiMessag
       const incoming = message.commandExecution
       const previousCursor = previous.outputTotalLength ?? (previous.outputOffset ?? 0) + previous.aggregatedOutput.length
       const incomingCursor = incoming.outputTotalLength ?? (incoming.outputOffset ?? 0) + incoming.aggregatedOutput.length
+      if (previous.status === 'inProgress' && incoming.status !== 'inProgress') continue
       fullerCommand = previousCursor > incomingCursor
         || (previousCursor === incomingCursor && previous.aggregatedOutput.length > incoming.aggregatedOutput.length)
         || (previous.status !== 'inProgress' && incoming.status === 'inProgress')
@@ -2699,7 +2700,7 @@ export function useDesktopState() {
     }
   }
 
-  function setSelectedThreadId(nextThreadId: string, options: { persist?: boolean } = {}): void {
+  function setSelectedThreadId(nextThreadId: string, options: { persist?: boolean; deferGoal?: boolean } = {}): void {
     if (selectedThreadId.value === nextThreadId) return
     flushPendingContentDeltas()
     if (
@@ -2721,7 +2722,7 @@ export function useDesktopState() {
     )
     activeReasoningItemIdByThreadId.clear()
     shouldAutoScrollOnNextAgentEvent = false
-    void loadThreadGoal(nextThreadId)
+    if (!options.deferGoal) void loadThreadGoal(nextThreadId)
   }
 
   function syncSelectedModel(): void {
@@ -6261,8 +6262,13 @@ export function useDesktopState() {
         ? resumeThread(threadId).then(result => ({ result, failure: null }), failure => ({ result: null, failure }))
         : null
       let quickTurnIds: Set<string> | null = null
-      if (needsResume && !alreadyLoaded && !isKnownSideConversationThread(threadId)) {
-        const recent = await getRecentThreadDetail(threadId)
+      if (resumePromise && !alreadyLoaded && !isKnownSideConversationThread(threadId)) {
+        const preview = getRecentThreadDetail(threadId)
+        // A complete resume can render immediately. Metadata-only responses still need the preview.
+        const recent = await Promise.race([
+          preview,
+          resumePromise.then(({ result }) => result && !result.historyExcluded && result.messages.length ? null : preview),
+        ])
         if ((threadBodyGeneration.get(threadId) ?? 0) !== bodyGeneration) return
         if (recent && !discardedSideConversationThreadIds.has(threadId)) {
           quickTurnIds = new Set(recent.messages.flatMap((message) => message.turnId ? [message.turnId] : []))
@@ -6875,6 +6881,7 @@ export function useDesktopState() {
   async function refreshAncillaryState(
     options: { providerChanged?: boolean; includeProviderModels?: boolean } = {},
   ): Promise<void> {
+    void loadThreadGoal(selectedThreadId.value)
     await Promise.allSettled([
       refreshModelPreferences({
         providerChanged: options.providerChanged,
@@ -6913,7 +6920,7 @@ export function useDesktopState() {
     try {
       void loadPersistedQueueStateIfNeeded()
       await loadThreads({ force: options.forceThreadRefresh === true })
-      void loadThreadGoal(selectedThreadId.value)
+      if (includeAncillaryRefreshes) void loadThreadGoal(selectedThreadId.value)
       if (includeSelectedThreadMessages) {
         const threadId = selectedThreadId.value
         try {
@@ -8780,10 +8787,6 @@ export function useDesktopState() {
     }
   }
 
-  function primeSelectedThread(threadId: string, options: { persist?: boolean } = {}): void {
-    setSelectedThreadId(threadId, options)
-  }
-
   return {
     projectGroups,
     projectDisplayNameById,
@@ -8940,6 +8943,6 @@ export function useDesktopState() {
     startPolling,
     recoverVisibleThreads: () => recoverBridgeState(pollingEpoch, sideConversationThreadId.value, true),
     stopPolling,
-    primeSelectedThread,
+    primeSelectedThread: setSelectedThreadId,
   }
 }

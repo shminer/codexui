@@ -39,3 +39,9 @@
 #### Rollback/Cleanup
 - Remove generated `output/playwright/browser-runtime-profile-*` artifacts if they are not needed for comparison evidence.
 - Remove request interception/throttling and delete disposable test queues or restore renamed test titles.
+
+## 首次打开会话时的并行加载
+
+- 准备一个可控制 `thread/resume` 与 `thread-recent` 响应时间的本地测试会话，直接打开其会话链接。
+- 将预览延迟 1.3 秒。完整恢复先返回时应立即显示正文，迟到的预览不能覆盖它。交换延迟后应先显示预览并在恢复完成后去重。只返回元数据时仍要加载历史。
+- 核对首次进入时的目标读取在账号确认后发起，重连后能重新校准。结束后解除请求拦截。

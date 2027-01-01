@@ -693,6 +693,25 @@ describe('recent thread preview', () => {
     expect(state.messages.value.map((message) => message.id)).toEqual(['final'])
   })
 
+  it('does not block a complete resume on a late preview or overwrite it afterward', async () => {
+    installTestWindow()
+    let finishPreview!: (value: unknown) => void
+    gatewayMocks.getRecentThreadDetail.mockImplementationOnce(() => new Promise(resolve => { finishPreview = resolve }))
+    const detail = {
+      model: '', modelProvider: '', inProgress: false, activeTurnId: '', subagents: [],
+      messages: [{ id: 'answer', role: 'assistant', text: 'complete', turnId: 't' }],
+      hasMoreOlder: false, turnIndexByTurnId: { t: 0 },
+    }
+    gatewayMocks.resumeThread.mockResolvedValueOnce(detail)
+    const state = useDesktopState()
+    state.primeSelectedThread('thread-fast')
+    await state.loadMessages('thread-fast')
+    expect(state.messages.value[0]?.text).toBe('complete')
+    finishPreview({ ...detail, messages: [{ ...detail.messages[0], text: 'older' }] })
+    await flushMicrotasks()
+    expect(state.messages.value[0]?.text).toBe('complete')
+  })
+
   it('shows recent messages before resume and replaces preview markers without duplication', async () => {
     installTestWindow()
     gatewayMocks.getRecentThreadDetail.mockResolvedValue({
@@ -6598,6 +6617,7 @@ describe('bounded thread working sets', () => {
   it.each([false, true])('handles recent expanded history after completion with reading=%s', async (reading) => {
     vi.useFakeTimers()
     const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    Object.assign(window, { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout })
     const initial = { ...page(20, 20), model: '', modelProvider: '', subagents: [] }
     gatewayMocks.getThreadDetail.mockResolvedValueOnce(initial)
     await state.loadMessages('thread-1')
