@@ -56,6 +56,7 @@ import {
 } from '../commandResolution.js'
 import { codexServiceTier, isReasoningEffort, readCodexSpeedMode, type CollaborationModeKind, type ReasoningEffort } from '../types/codex.js'
 import { isAbsoluteLikePath } from '../pathUtils.js'
+import { buildTurnInput, readTurnSkills } from '../turnInput.js'
 import {
   PERMISSIVE_SECURITY_POLICY,
   type ServerSecurityPolicy,
@@ -383,14 +384,6 @@ function mergeSessionSkillInputsIntoTurnsFromMap(
   turns: unknown[],
   skillsByTurnId: Map<string, SessionRecoveredSkillInput[]>,
 ): unknown[] {
-  const turnIds = new Set<string>()
-  for (const turn of turns) {
-    const turnRecord = asRecord(turn)
-    const turnId = readNonEmptyString(turnRecord?.id)
-    if (turnId) turnIds.add(turnId)
-  }
-  if (turnIds.size === 0) return turns
-
   if (skillsByTurnId.size === 0) return turns
 
   let changed = false
@@ -401,44 +394,32 @@ function mergeSessionSkillInputsIntoTurnsFromMap(
     const items = Array.isArray(turnRecord?.items) ? turnRecord.items : null
     if (!turnRecord || !skills || skills.length === 0 || !items) return turn
 
-    let targetUserMessageIndex = -1
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-      const itemRecord = asRecord(items[index])
-      if (itemRecord?.type === 'userMessage' && Array.isArray(itemRecord.content)) {
-        targetUserMessageIndex = index
-        break
+    const existingSkillPaths = new Set<string>()
+    let target = -1
+    for (const [index, item] of items.entries()) {
+      const itemRecord = asRecord(item)
+      if (itemRecord?.type !== 'userMessage' || !Array.isArray(itemRecord.content)) continue
+      target = index
+      for (const block of itemRecord.content) {
+        const input = asRecord(block)
+        if (input?.type === 'skill' && typeof input.path === 'string') existingSkillPaths.add(input.path.trim())
+        if (input?.type === 'text' && typeof input.text === 'string') {
+          for (const skill of readTurnSkills(input.text)) existingSkillPaths.add(skill.path)
+        }
       }
     }
-    if (targetUserMessageIndex < 0) return turn
+    if (target < 0) return turn
+    // Session recovery knows the turn only. Preserve explicit per-message assignments.
+    const missing = skills.filter(skill => !existingSkillPaths.has(skill.path))
+    if (!missing.length) return turn
 
-    let addedToMessage = false
-    const nextItems = items.map((item, index) => {
-      const itemRecord = asRecord(item)
-      const content = Array.isArray(itemRecord?.content) ? itemRecord.content : null
-      if (index !== targetUserMessageIndex || itemRecord?.type !== 'userMessage' || !content) return item
-
-      const existingSkillPaths = new Set(
-        content.flatMap((contentItem) => {
-          const contentRecord = asRecord(contentItem)
-          const path = typeof contentRecord?.path === 'string' ? contentRecord.path.trim() : ''
-          return contentRecord?.type === 'skill' && path ? [path] : []
-        }),
-      )
-      const missingSkills = skills.filter((skill) => !existingSkillPaths.has(skill.path))
-      if (missingSkills.length === 0) return item
-
-      addedToMessage = true
-      changed = true
-      return {
-        ...itemRecord,
-        content: [
-          ...content,
-          ...missingSkills.map((skill) => ({ type: 'skill', name: skill.name, path: skill.path })),
-        ],
-      }
-    })
-
-    return addedToMessage ? { ...turnRecord, items: nextItems } : turn
+    const nextItems = [...items]
+    nextItems[target] = {
+      ...items[target],
+      content: [...items[target].content, ...missing.map(skill => ({ type: 'skill', ...skill }))],
+    }
+    changed = true
+    return { ...turnRecord, items: nextItems }
   })
 
   return changed ? nextTurns : turns
@@ -5707,27 +5688,6 @@ function normalizeCollaborationModeReasoningEffort(value: ReasoningEffort | '' |
   return value && value.length > 0 ? value : null
 }
 
-function extractLocalImagePathFromUrl(value: string): string | null {
-  if (!value) return null
-  try {
-    const parsed = new URL(value, 'http://localhost')
-    if (parsed.pathname !== '/codex-local-image') return null
-    const path = parsed.searchParams.get('path')?.trim() ?? ''
-    return path.length > 0 ? path : null
-  } catch {
-    return null
-  }
-}
-
-function buildTextWithAttachments(prompt: string, files: StoredQueuedMessage['fileAttachments']): string {
-  if (files.length === 0) return prompt
-  let prefix = '# Files mentioned by the user:\n'
-  for (const f of files) {
-    prefix += `\n## ${f.label}: ${f.path}\n`
-  }
-  return `${prefix}\n## My request for Codex:\n\n${prompt}\n`
-}
-
 function escapeHeartbeatXmlText(value: string): string {
   return value
     .replace(/&/gu, '&amp;')
@@ -5750,12 +5710,6 @@ ${escapeHeartbeatXmlText(automation.prompt)}
     fileAttachments: [],
     collaborationMode: 'default',
   }
-}
-
-function fileNameFromPath(pathValue: string): string {
-  const normalized = pathValue.replace(/\\/g, '/')
-  const segments = normalized.split('/').filter(Boolean)
-  return segments.at(-1) ?? normalized
 }
 
 function extractThreadIdFromNotificationParams(params: unknown): string {
@@ -7456,50 +7410,15 @@ export class BackendQueueProcessor {
   }
 
   private async buildQueuedTurnParams(turn: BackendQueuedTurn, resumed: Record<string, unknown> | null, currentConfig: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const localImageAttachments: StoredQueuedMessage['fileAttachments'] = []
-    for (const imageUrl of turn.message.imageUrls) {
-      const localImagePath = extractLocalImagePathFromUrl(imageUrl.trim())
-      if (!localImagePath) continue
-      localImageAttachments.push({
-        label: fileNameFromPath(localImagePath),
-        path: localImagePath,
-        fsPath: localImagePath,
-      })
-    }
-
-    const allFileAttachments = [...turn.message.fileAttachments, ...localImageAttachments]
-    const dedupedFileAttachments = allFileAttachments.filter((entry, index) =>
-      allFileAttachments.findIndex((candidate) => candidate.fsPath === entry.fsPath) === index)
-
-    const input: Array<Record<string, unknown>> = [{
-      type: 'text',
-      text: buildTextWithAttachments(turn.message.text, dedupedFileAttachments),
-    }]
-
-    for (const imageUrl of turn.message.imageUrls) {
-      const normalizedUrl = imageUrl.trim()
-      if (!normalizedUrl) continue
-      const localImagePath = extractLocalImagePathFromUrl(normalizedUrl)
-      if (localImagePath) {
-        input.push({ type: 'localImage', path: localImagePath })
-      } else {
-        input.push({ type: 'image', url: normalizedUrl, image_url: normalizedUrl })
-      }
-    }
-
-    for (const skill of turn.message.skills) {
-      input.push({ type: 'skill', name: skill.name, path: skill.path })
-    }
-
+    const { text, imageUrls, skills, fileAttachments } = turn.message
+    const { input, attachments } = buildTurnInput(text, imageUrls, skills, fileAttachments)
     const params: Record<string, unknown> = {
       threadId: turn.threadId,
       input,
     }
     const speedMode = readCodexSpeedMode(currentConfig.service_tier)
     if (speedMode) params.serviceTier = codexServiceTier(speedMode)
-    if (dedupedFileAttachments.length > 0) {
-      params.attachments = dedupedFileAttachments.map((f) => ({ label: f.label, path: f.path, fsPath: f.fsPath }))
-    }
+    if (attachments.length) params.attachments = attachments
 
     try {
       const settings = await this.resolveCollaborationModeSettings(turn.message.collaborationMode, resumed, currentConfig)

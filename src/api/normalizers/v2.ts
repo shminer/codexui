@@ -18,6 +18,7 @@ import type {
   UiThread,
 } from '../../types/codex'
 import { getPathLeafName, normalizePathForComparison, normalizePathForUi, toProjectName } from '../../pathUtils.js'
+import { readTurnSkills } from '../../turnInput.js'
 
 function toIso(seconds: number): string {
   return new Date(seconds * 1000).toISOString()
@@ -153,6 +154,12 @@ function parseUserMessageContent(
   const images: string[] = []
   const skills: Array<{ name: string; path: string }> = []
   const skillPaths = new Set<string>()
+  function addSkill(name: string, path: string) {
+    const key = normalizePathForComparison(path)
+    if (!name || !key || skillPaths.has(key)) return
+    skillPaths.add(key)
+    skills.push({ name, path })
+  }
   const rawBlocks: UiMessage[] = []
 
   for (const [index, block] of content.entries()) {
@@ -168,13 +175,7 @@ function parseUserMessageContent(
     if (block.type === 'skill') {
       const name = typeof block.name === 'string' ? block.name.trim() : ''
       const path = typeof block.path === 'string' ? block.path.trim() : ''
-      if (name && path) {
-        const key = normalizePathForComparison(path)
-        if (!skillPaths.has(key)) {
-          skillPaths.add(key)
-          skills.push({ name, path })
-        }
-      }
+      addSkill(name, path)
     }
 
     if (block.type !== 'text' && block.type !== 'image' && block.type !== 'localImage' && block.type !== 'skill') {
@@ -190,6 +191,7 @@ function parseUserMessageContent(
   }
 
   const fullText = textChunks.join('\n')
+  for (const skill of readTurnSkills(fullText)) addSkill(skill.name.trim(), skill.path.trim())
   const fileAttachments = extractFileAttachments(fullText)
   const heartbeat = parseHeartbeatEnvelope(fullText)
 

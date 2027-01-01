@@ -3599,17 +3599,13 @@ async function syncAfterMobileResume(): Promise<void> {
 }
 
 function onSubmitThreadMessage(payload: SubmitPayload): void {
-  const text = payload.text
   scheduleMobileConversationJumpToLatest()
-  const editingState = editingQueuedMessageState.value
-  const queueInsertIndex =
-    payload.mode === 'queue'
-    && editingState
-    && editingState.threadId === selectedThreadId.value
-      ? editingState.queueIndex
-      : undefined
+  const editing = editingQueuedMessageState.value
   editingQueuedMessageState.value = null
-  void sendMessageToSelectedThread(text, payload.imageUrls, payload.skills, payload.mode, payload.fileAttachments, queueInsertIndex)
+  const queueIndex = payload.mode === 'queue' && editing?.threadId === selectedThreadId.value
+    ? editing.queueIndex
+    : undefined
+  void sendMessageToSelectedThread(payload.text, payload.imageUrls, payload.skills, payload.mode, payload.fileAttachments, queueIndex)
 }
 
 function onSteerFirstQueuedMessage(): void {
@@ -3626,25 +3622,12 @@ function onOpenSideConversation(): void {
 
 function onEditQueuedMessage(messageId: string): void {
   const queueIndex = selectedThreadQueuedMessages.value.findIndex((item) => item.id === messageId)
-  const message = queueIndex >= 0 ? selectedThreadQueuedMessages.value[queueIndex] : undefined
+  const message = selectedThreadQueuedMessages.value[queueIndex]
   const composer = threadComposerRef.value
   if (!message || !composer) return
-
-  if (composer.hasUnsavedDraft()) {
-    const shouldReplace = window.confirm('Replace the current draft with this queued message for editing?')
-    if (!shouldReplace) return
-  }
-
-  editingQueuedMessageState.value = selectedThreadId.value
-    ? { threadId: selectedThreadId.value, queueIndex }
-    : null
-  const payload: ComposerDraftPayload = {
-    text: message.text,
-    imageUrls: [...message.imageUrls],
-    fileAttachments: message.fileAttachments.map((attachment) => ({ ...attachment })),
-    skills: message.skills.map((skill) => ({ ...skill })),
-  }
-  composer.hydrateDraft(payload)
+  if (composer.hasUnsavedDraft() && !window.confirm('Replace the current draft with this queued message for editing?')) return
+  editingQueuedMessageState.value = { threadId: selectedThreadId.value, queueIndex }
+  composer.hydrateDraft(message)
   removeQueuedMessage(messageId)
 }
 

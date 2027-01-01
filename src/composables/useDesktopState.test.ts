@@ -2683,6 +2683,23 @@ describe('side conversation lifecycle', () => {
     expect(state.sideConversationQueuedMessages.value).toEqual([])
   })
 
+  it('sends a skill-only steer to the active main and side conversations', async () => {
+    const { state, emit } = await setupTurnLifecycleNotificationState('thread-1')
+    const skills = [{ name: 'review', path: '/skills/review/SKILL.md' }]
+    gatewayMocks.resumeThread.mockResolvedValue({ model: 'gpt-5.5', modelProvider: 'codex', messages: [], inProgress: true, activeTurnId: 'active', hasMoreOlder: false, turnIndexByTurnId: {} })
+    gatewayMocks.startThreadTurn.mockResolvedValue('active')
+    emit({ method: 'turn/started', params: { threadId: 'thread-1', turn: { id: 'active' } } })
+    await state.sendMessageToSelectedThread('', [], skills, 'steer')
+    await flushMicrotasks()
+    expect(gatewayMocks.startThreadTurn.mock.calls.at(-1)?.[5]).toEqual(skills)
+    await state.openSideConversation('thread-1')
+    emit({ method: 'turn/started', params: { threadId: 'side-thread-default', turn: { id: 'side-turn' } } })
+    gatewayMocks.startThreadTurn.mockResolvedValue('side-turn')
+    await state.sendSideConversationMessage('', [], skills, 'steer')
+    expect(state.sideConversationMessages.value.at(-1)).toMatchObject({ skills, text: '', messageType: 'userMessage.optimistic.steer' })
+    expect(gatewayMocks.startThreadTurn.mock.calls.at(-1)?.[5]).toEqual(skills)
+  })
+
   it('queues during a side turn and steers with the selected model and skills', async () => {
     installTestWindow()
     gatewayMocks.resumeThread.mockResolvedValue({ model: 'gpt-5.5', modelProvider: 'codex', messages: [], inProgress: false, activeTurnId: '', hasMoreOlder: false, turnIndexByTurnId: {} })
@@ -6433,6 +6450,20 @@ describe('bounded thread working sets', () => {
     finishSend('turn-21')
     await sending
     state.stopPolling()
+  })
+
+  it('accepts late skill metadata and keeps a distinct pending steer with the same text', () => {
+    const user: UiMessage = { id: 'original', role: 'user', text: 'continue', turnId: 'turn', messageType: 'userMessage' }
+    const enriched = { ...user, skills: [{ name: 'check', path: '/first/SKILL.md' }] }
+    const pending = { ...user, id: 'pending', skills: [{ name: 'check', path: '/second/SKILL.md' }], messageType: 'userMessage.optimistic.steer' }
+    const options = { turnIndexByTurnId: {}, nextTurnIndex: 1 }
+    const previous = [user, pending]
+    const baseline = new Map(previous.map(message => [message.id, message]))
+    const updated = mergeMessageSnapshot(previous, [enriched], baseline, [], new Map(), options)
+    expect(updated).toEqual([enriched, pending])
+    const confirmed = { ...user, id: 'confirmed', skills: pending.skills }
+    expect(mergeMessageSnapshot(updated, [enriched, confirmed], baseline, [], new Map(), options))
+      .toEqual([enriched, confirmed])
   })
 
   it('replaces a repeated optimistic question only when its own user turn appears in the snapshot', () => {

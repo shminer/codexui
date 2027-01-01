@@ -291,6 +291,18 @@ describe('startThreadTurn collaboration mode payloads', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps native skills and readable task references when steering without text', async () => {
+    const { requests } = mockRpcFetch()
+    const skill = { name: 'review', path: '/skills/review/SKILL.md' }
+    await startThreadTurn('thread-1', '', [], 'model', 'high', [skill, skill], [], 'default', 'standard')
+    expect(requests).toHaveLength(1)
+    expect(requests[0].params.input).toEqual([
+      { type: 'text', text: expect.stringContaining(JSON.stringify([skill])) },
+      { type: 'skill', ...skill },
+    ])
+    expect(requests[0].params.input).toContainEqual({ type: 'text', text: expect.stringContaining('subagent') })
+  })
+
   it('sends default collaboration mode explicitly after a plan turn', async () => {
     const { requests } = mockRpcFetch()
 

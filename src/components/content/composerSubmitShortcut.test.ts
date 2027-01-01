@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
+import { hasSubmitContent } from '../../turnInput'
 import { readComposerSubmitShortcut, resolveComposerSteerAction } from './composerSubmitShortcut'
 
 describe('readComposerSubmitShortcut', () => {
@@ -28,6 +29,15 @@ describe('readComposerSubmitShortcut', () => {
 })
 
 describe('resolveComposerSteerAction', () => {
+  it('steers an attached skill without text before a queued message', () => {
+    const skills = [{ name: 'review', path: '/skills/review/SKILL.md' }]
+    const canSubmit = hasSubmitContent('  ', [], skills, [])
+    expect(hasSubmitContent('  ', [], [], [])).toBe(false)
+    expect(resolveComposerSteerAction({
+      canSubmit, hasUnsavedDraft: true, hasPendingAttachments: false, interactionDisabled: false, hasQueue: true,
+    })).toBe('submit-draft')
+  })
+
   it.each([
     ['sendable draft', { canSubmit: true }, 'submit-draft'],
     ['empty composer with queue', { hasQueue: true }, 'steer-first-queued'],
@@ -48,6 +58,13 @@ describe('resolveComposerSteerAction', () => {
 })
 
 describe('main composer steer shortcut wiring', () => {
+  it('uses the selected skills for both the submit button and keyboard shortcut', async () => {
+    const source = await readFile(new URL('./ThreadComposer.vue', import.meta.url), 'utf8')
+    expect(source).toContain('hasSubmitContent(draft.value, selectedImages.value, selectedSkills.value, fileAttachments.value)')
+    expect(source).toContain('v-if="isTurnInProgress && !hasDraftContent"')
+    expect(source).toContain('canSubmit: canSubmit.value')
+  })
+
   it('steers the first queued message through the existing queue action', async () => {
     const appSource = await readFile(new URL('../../App.vue', import.meta.url), 'utf8')
 

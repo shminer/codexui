@@ -1,4 +1,5 @@
 import { computed, reactive, ref, watch } from 'vue'
+import { extractLocalImagePathFromUrl, hasSubmitContent } from '../turnInput'
 import { groupSideTurns, useSideHistory, type SideQueueClaim, type SideSession } from './sideHistory'
 import { useAsyncQuestions } from './useAsyncQuestions'
 import { LiveItemOrder } from './liveItemOrder'
@@ -700,6 +701,13 @@ function isUnsupportedChatGptModelError(error: unknown): boolean {
   )
 }
 
+function areSkillsEqual(first: UiMessage['skills'], second: UiMessage['skills']): boolean {
+  if (first === second) return true
+  if (!first || !second) return !first?.length && !second?.length
+  return first.length === second.length && first.every((skill, index) =>
+    skill.path === second[index].path && skill.name === second[index].name)
+}
+
 function areMessageFieldsEqual(first: UiMessage, second: UiMessage): boolean {
   return (
     first.id === second.id &&
@@ -708,6 +716,7 @@ function areMessageFieldsEqual(first: UiMessage, second: UiMessage): boolean {
     first.textTruncated === second.textTruncated &&
     first.createdAtIso === second.createdAtIso &&
     areStringArraysEqual(first.images, second.images) &&
+    areSkillsEqual(first.skills, second.skills) &&
     areUiFileChangesEqual(first.fileChanges, second.fileChanges) &&
     first.fileChangeStatus === second.fileChangeStatus &&
     first.messageType === second.messageType &&
@@ -825,7 +834,7 @@ export function mergeMessageSnapshot(
     return !before || !areMessageFieldsEqual(before, message)
   }
   const userKey = (message: UiMessage) => JSON.stringify([
-    normalizeMessageText(message.text), message.images ?? [], message.fileAttachments?.length ?? 0, message.skills?.length ?? 0,
+    normalizeMessageText(message.text), message.images ?? [], message.fileAttachments?.length ?? 0, message.skills?.map(skill => skill.path) ?? [],
   ])
   const scopedUsers = new Set<string>()
   const pendingUsers = new Set<string>()
@@ -991,19 +1000,17 @@ function hasEquivalentUserMessage(target: UiMessage, messages: UiMessage[]): boo
   const targetText = normalizeMessageText(target.text)
   const targetImages = Array.isArray(target.images) ? target.images : []
   const targetFileCount = Array.isArray(target.fileAttachments) ? target.fileAttachments.length : 0
-  const targetSkillCount = Array.isArray(target.skills) ? target.skills.length : 0
 
   return messages.some((message) => {
     if (message === target || message.role !== 'user' || isOptimisticUserMessage(message)) return false
     const messageText = normalizeMessageText(message.text)
     const messageImages = Array.isArray(message.images) ? message.images : []
     const messageFileCount = Array.isArray(message.fileAttachments) ? message.fileAttachments.length : 0
-    const messageSkillCount = Array.isArray(message.skills) ? message.skills.length : 0
     return (
       messageText === targetText &&
       areStringArraysEqual(messageImages, targetImages) &&
       messageFileCount === targetFileCount &&
-      messageSkillCount === targetSkillCount
+      areSkillsEqual(message.skills, target.skills)
     )
   })
 }
@@ -2019,16 +2026,6 @@ export function useDesktopState() {
 
   function saveTurnSummaries(state: Record<string, TurnSummaryState[]>): void {
     queuePersistedThreadState(TURN_SUMMARIES_STORAGE_KEY, state)
-  }
-
-  function extractLocalImagePathFromUrl(value: string): string {
-    try {
-      const parsed = new URL(value, 'http://localhost')
-      if (parsed.pathname !== '/codex-local-image') return ''
-      return parsed.searchParams.get('path')?.trim() ?? ''
-    } catch {
-      return ''
-    }
   }
 
   function shouldReuseAttachedImageFromPrompt(promptText: string): boolean {
@@ -7544,7 +7541,7 @@ export function useDesktopState() {
   ): Promise<void> {
     const nextText = text.trim()
     if (!isSideConversationOpen.value || isSideConversationOpening.value || sideContextExpired.value) return
-    if (!nextText && !imageUrls.length && !fileAttachments.length) return
+    if (!hasSubmitContent(nextText, imageUrls, skills, fileAttachments)) return
     if (!sideConversationThreadId.value) {
       // Keep the first message in the original session until its thread is established.
       persistSideConversation({ text, imageUrls, skills, fileAttachments })
@@ -7850,7 +7847,7 @@ export function useDesktopState() {
 
     const threadId = selectedThreadId.value
     const nextText = text.trim()
-    if (!threadId || (!nextText && imageUrls.length === 0 && fileAttachments.length === 0)) return
+    if (!threadId || !hasSubmitContent(nextText, imageUrls, skills, fileAttachments)) return
 
     if (await maybeReplyToPendingUserInputRequest(threadId, nextText, imageUrls, skills, fileAttachments)) {
       return
@@ -7956,7 +7953,7 @@ export function useDesktopState() {
     const targetCwd = cwd.trim()
     const { model: selectedModel, effort: selectedEffort } = newThreadSelection.value
     const selectedMode = selectedCollaborationMode.value
-    if (!nextText && imageUrls.length === 0 && fileAttachments.length === 0) return ''
+    if (!hasSubmitContent(nextText, imageUrls, skills, fileAttachments)) return ''
 
     isSendingMessage.value = true
     error.value = ''
@@ -7983,7 +7980,7 @@ export function useDesktopState() {
       }
       if (!threadId) return ''
 
-      insertOptimisticThread(threadId, targetCwd, nextText || '[Image]')
+      insertOptimisticThread(threadId, targetCwd, nextText || skills[0]?.name || fileAttachments[0]?.label || '[Image]')
       appendOptimisticUserMessage(threadId, nextText, imageUrls, skills, fileAttachments)
       blockInterruptUntilThreadIsPersisted(threadId)
       resumedThreadById.value = {

@@ -286,7 +286,7 @@
               role="switch"
               :aria-checked="isPlanModeSelected"
               :aria-label="isPlanModeSelected ? t('Disable plan mode') : t('Enable plan mode')"
-              :disabled="isComposerConfigDisabled"
+              :disabled="isInteractionDisabled"
               @click="toggleCollaborationMode"
             >
               <span class="thread-composer-attach-setting-copy">
@@ -443,7 +443,7 @@
             :selected-prefix-icon="selectedSpeedMode === 'fast' ? IconTablerBolt : null"
             :placeholder="selectedModel ? formatModelLabel(selectedModel) : t('Model')"
             open-direction="up"
-            :disabled="isComposerConfigDisabled"
+            :disabled="isInteractionDisabled"
             enable-search
             disable-search-autofocus
             :search-placeholder="t('Search models...')"
@@ -467,7 +467,7 @@
             :options="reasoningOptions"
             :placeholder="t('Thinking')"
             open-direction="up"
-            :disabled="isComposerConfigDisabled"
+            :disabled="isInteractionDisabled"
             @update:model-value="onReasoningEffortSelect"
           />
         </div>
@@ -487,7 +487,7 @@
           </button>
 
           <button
-            v-if="isTurnInProgress && !hasSubmitContent"
+            v-if="isTurnInProgress && !hasDraftContent"
             class="thread-composer-stop"
             type="button"
             :aria-label="isStopPending ? t('Saving thread before stop is available') : t('Stop')"
@@ -580,6 +580,7 @@ import IconTablerPlayerStopFilled from '../icons/IconTablerPlayerStopFilled.vue'
 import IconTablerTrash from '../icons/IconTablerTrash.vue'
 import ComposerDropdown from './ComposerDropdown.vue'
 import { readComposerMention } from './composerMention'
+import { hasSubmitContent } from '../../turnInput'
 import { readComposerSubmitShortcut, resolveComposerSteerAction } from './composerSubmitShortcut'
 
 
@@ -783,27 +784,20 @@ function removeModel(modelId: string): void {
 const isPlanModeSelected = computed(() => props.selectedCollaborationMode === 'plan')
 
 const isPlanModeWaitingForModel = computed(() =>
-  props.selectedCollaborationMode === 'plan' && props.selectedModel.trim().length === 0,
+  isPlanModeSelected.value && props.selectedModel.trim().length === 0,
 )
 
-
+const isInteractionDisabled = computed(() => props.disabled || !props.activeThreadId)
 const hasPendingAttachments = computed(() =>
   pendingAttachmentCount.value > 0 || folderUploadGroups.value.some(group => group.isUploading),
 )
-const canSubmit = computed(() => {
-  if (props.disabled || creatingThread.value) return false
-  if (props.isUpdatingSpeedMode) return false
-  if (!props.activeThreadId) return false
-  if (isPlanModeWaitingForModel.value) return false
-  if (hasPendingAttachments.value) return false
-  return draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0
-})
-const hasUnsavedDraft = computed(() =>
-  draft.value.trim().length > 0
-  || selectedImages.value.length > 0
-  || selectedSkills.value.length > 0
-  || fileAttachments.value.length > 0
-  || folderUploadGroups.value.length > 0,
+const hasDraftContent = computed(() =>
+  hasSubmitContent(draft.value, selectedImages.value, selectedSkills.value, fileAttachments.value),
+)
+const hasUnsavedDraft = computed(() => hasDraftContent.value || folderUploadGroups.value.length > 0)
+const canSubmit = computed(() =>
+  hasDraftContent.value && !isInteractionDisabled.value && !creatingThread.value
+  && !props.isUpdatingSpeedMode && !isPlanModeWaitingForModel.value && !hasPendingAttachments.value,
 )
 const standaloneFileAttachments = computed(() => {
   const grouped = new Set<string>()
@@ -812,8 +806,6 @@ const standaloneFileAttachments = computed(() => {
   }
   return fileAttachments.value.filter((att) => !grouped.has(att.fsPath))
 })
-const isInteractionDisabled = computed(() => props.disabled || !props.activeThreadId)
-const isComposerConfigDisabled = computed(() => props.disabled || !props.activeThreadId)
 const isSpeedToggleDisabled = computed(() =>
   isInteractionDisabled.value || props.isUpdatingSpeedMode === true,
 )
@@ -896,9 +888,6 @@ const placeholderText = computed(() =>
     : isPlanModeWaitingForModel.value
       ? t('Loading models for plan mode...')
       : t(isMobile.value ? 'Message…' : 'Type a message... (@ files, / skills)'),
-)
-const hasSubmitContent = computed(() =>
-  draft.value.trim().length > 0 || selectedImages.value.length > 0 || fileAttachments.value.length > 0,
 )
 const hasExpandedComposerToggle = computed(() =>
   isComposerExpanded.value || hasWrappedDraft.value || draft.value.includes('\n'),
@@ -1271,11 +1260,7 @@ function loadPersistedDraftForThread(threadId: string): ComposerDraftPayload | n
 function persistDraftForThread(threadId: string, payload: ComposerDraftPayload): boolean {
   if (typeof window === 'undefined') return false
   try {
-    const hasContent = payload.text.trim().length > 0
-      || payload.imageUrls.length > 0
-      || payload.fileAttachments.length > 0
-      || payload.skills.length > 0
-    if (hasContent) {
+    if (hasSubmitContent(payload.text, payload.imageUrls, payload.skills, payload.fileAttachments)) {
       window.localStorage.setItem(getDraftStorageKey(threadId), JSON.stringify(payload))
     } else {
       window.localStorage.removeItem(getDraftStorageKey(threadId))

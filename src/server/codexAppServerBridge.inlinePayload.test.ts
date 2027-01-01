@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { buildTurnInput } from '../turnInput'
 import {
   BackendQueueProcessor,
   buildSessionFileChangeFallback,
@@ -370,6 +371,26 @@ describe('thread session skill recovery', () => {
     ].join('\n')
 
     expect(mergeSessionMetadataIntoTurns(turns, sessionLog)).toBe(turns)
+  })
+
+  it.each(['structured', 'text'])('preserves the earlier %s skill assignment when a steer follows', (source) => {
+    const first = { type: 'skill', name: 'one', path: '/one/SKILL.md' }
+    const second = { type: 'skill', name: 'two', path: '/two/SKILL.md' }
+    const steer = { type: 'text', text: 'continue' }
+    const initial = source === 'structured' ? [first] : buildTurnInput('start', [], [first], []).input.slice(0, 1)
+    const turns = [{ id: 'turn', items: [
+      { type: 'userMessage', content: initial },
+      { type: 'userMessage', content: [steer] },
+    ] }]
+    const sessionLog = [
+      JSON.stringify({ type: 'turn_context', payload: { turn_id: 'turn' } }),
+      JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'user', content: [first, second].map(skill => ({
+        type: 'input_text', text: `<skill><name>${skill.name}</name><path>${skill.path}</path></skill>`,
+      })) } }),
+    ].join('\n')
+    const merged = mergeSessionMetadataIntoTurns(turns, sessionLog) as typeof turns
+    expect(merged[0].items[0].content).toEqual(initial)
+    expect(merged[0].items[1].content).toEqual([steer, second])
   })
 
   it('adds selected skill inputs to the last user message in a multi-message turn', () => {
